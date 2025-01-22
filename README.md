@@ -59,7 +59,7 @@ A comprehensive digital banking platform built with Spring Boot 3.4.1, featuring
 
 ```bash
 # Clone the repository
-git clone https://github.com/Pushparaj13811/digital-banking-system.git
+git clone https://github.com/Satish-Das/digital-banking-system.git
 cd digital-banking-system
 
 # Start with Docker Compose
@@ -261,5 +261,5 @@ This project is for educational purposes.
 
 ## Author
 
-**Pushparaj Mehta**
-- GitHub: [@Pushparaj13811](https://github.com/Pushparaj13811)
+**Satish Das**
+- GitHub: [@Satish-Das](https://github.com/Satish-Das)
