@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
+      th:replace="~{layout/main :: html(content=~{::main}, pageTitle='Dashboard')}">
+<head>
+    <title>Dashboard</title>
+</head>
+<body>
+<main>
+    <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pb-2 mb-3 border-bottom">
+        <h1 class="h2">Dashboard</h1>
+        <span class="text-muted">Welcome back, <span th:text="${user.firstName}">User</span>!</span>
+    </div>
+
+    <!-- Stats Cards -->
+    <div class="row mb-4">
+        <div class="col-md-4">
+            <div class="card bg-primary text-white">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h6 class="card-title mb-0">Total Balance</h6>
+                            <h2 class="mb-0" th:text="'$' + ${#numbers.formatDecimal(stats.totalBalance, 1, 2)}">$0.00</h2>
+                        </div>
+                        <i class="bi bi-wallet2" style="font-size: 2.5rem; opacity: 0.5;"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card bg-success text-white">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h6 class="card-title mb-0">Active Accounts</h6>
+                            <h2 class="mb-0" th:text="${stats.totalAccounts}">0</h2>
+                        </div>
+                        <i class="bi bi-credit-card" style="font-size: 2.5rem; opacity: 0.5;"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card bg-info text-white">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h6 class="card-title mb-0">Recent Transactions</h6>
+                            <h2 class="mb-0" th:text="${stats.recentTransactionCount}">0</h2>
+                        </div>
+                        <i class="bi bi-arrow-left-right" style="font-size: 2.5rem; opacity: 0.5;"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <!-- Accounts Overview -->
+        <div class="col-md-6 mb-4">
+            <div class="card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">My Accounts</h5>
+                    <a th:href="@{/accounts/create}" class="btn btn-sm btn-primary">
+                        <i class="bi bi-plus"></i> New Account
+                    </a>
+                </div>
+                <div class="card-body">
+                    <div th:if="${#lists.isEmpty(accounts)}" class="text-center text-muted py-4">
+                        <i class="bi bi-wallet2" style="font-size: 3rem;"></i>
+                        <p class="mt-2">No accounts yet. Create your first account!</p>
+                    </div>
+                    <div class="list-group list-group-flush" th:unless="${#lists.isEmpty(accounts)}">
+                        <a th:each="account : ${accounts}"
+                           th:href="@{/accounts/{num}(num=${account.accountNumber})}"
+                           class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+                            <div>
+                                <h6 class="mb-0" th:text="${account.accountNumber}">Account Number</h6>
+                                <small class="text-muted" th:text="${account.accountType}">SAVINGS</small>
+                            </div>
+                            <span class="badge bg-primary rounded-pill"
+                                  th:text="'$' + ${#numbers.formatDecimal(account.balance, 1, 2)}">$0.00</span>
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Recent Transactions -->
+        <div class="col-md-6 mb-4">
+            <div class="card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">Recent Transactions</h5>
+                    <a th:href="@{/transactions}" class="btn btn-sm btn-outline-primary">View All</a>
+                </div>
+                <div class="card-body">
+                    <div th:if="${#lists.isEmpty(recentTransactions)}" class="text-center text-muted py-4">
+                        <i class="bi bi-clock-history" style="font-size: 3rem;"></i>
+                        <p class="mt-2">No transactions yet.</p>
+                    </div>
+                    <div class="list-group list-group-flush" th:unless="${#lists.isEmpty(recentTransactions)}">
+                        <div th:each="txn : ${recentTransactions}"
+                             class="list-group-item d-flex justify-content-between align-items-center">
+                            <div>
+                                <span th:switch="${txn.type}">
+                                    <i th:case="'DEPOSIT'" class="bi bi-plus-circle text-success me-2"></i>
+                                    <i th:case="'WITHDRAWAL'" class="bi bi-dash-circle text-danger me-2"></i>
+                                    <i th:case="'TRANSFER'" class="bi bi-arrow-left-right text-info me-2"></i>
+                                </span>
+                                <span th:text="${txn.type}">Type</span>
+                                <br>
+                                <small class="text-muted" th:text="${#temporals.format(txn.createdAt, 'MMM dd, yyyy HH:mm')}">Date</small>
+                            </div>
+                            <span th:classappend="${txn.type.name() == 'DEPOSIT'} ? 'text-success' : 'text-danger'"
+                                  th:text="(${txn.type.name() == 'DEPOSIT'} ? '+' : '-') + '$' + ${#numbers.formatDecimal(txn.amount, 1, 2)}">
+                                Amount
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Actions -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">Quick Actions</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row text-center">
+                        <div class="col-md-3 mb-3">
+                            <a th:href="@{/transactions/transfer}" class="btn btn-outline-primary btn-lg w-100">
+                                <i class="bi bi-arrow-left-right d-block mb-2" style="font-size: 2rem;"></i>
+                                Transfer Money
+                            </a>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <a th:href="@{/transactions/deposit}" class="btn btn-outline-success btn-lg w-100">
+                                <i class="bi bi-plus-circle d-block mb-2" style="font-size: 2rem;"></i>
+                                Deposit
+                            </a>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <a th:href="@{/transactions/withdraw}" class="btn btn-outline-warning btn-lg w-100">
+                                <i class="bi bi-dash-circle d-block mb-2" style="font-size: 2rem;"></i>
+                                Withdraw
+                            </a>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <a th:href="@{/accounts/create}" class="btn btn-outline-info btn-lg w-100">
+                                <i class="bi bi-plus-square d-block mb-2" style="font-size: 2rem;"></i>
+                                New Account
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+</body>
+</html>
