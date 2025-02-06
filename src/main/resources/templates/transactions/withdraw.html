@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/main :: html(content=~{::main}, pageTitle='Withdraw')}">
+<head>
+    <title>Withdraw</title>
+</head>
+<body>
+<main>
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a th:href="@{/transactions}">Transactions</a></li>
+            <li class="breadcrumb-item active">Withdraw</li>
+        </ol>
+    </nav>
+
+    <div class="row justify-content-center">
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header bg-warning">
+                    <h5 class="mb-0"><i class="bi bi-dash-circle me-2"></i>Withdraw Money</h5>
+                </div>
+                <div class="card-body">
+                    <form th:action="@{/transactions/withdraw}" method="post">
+                        <div class="mb-3">
+                            <label for="accountNumber" class="form-label">From Account</label>
+                            <select class="form-select" id="accountNumber" name="accountNumber" required>
+                                <option value="">Select account...</option>
+                                <option th:each="account : ${accounts}"
+                                        th:value="${account.accountNumber}"
+                                        th:text="${account.accountNumber} + ' - ' + ${account.accountType} + ' ($' + ${#numbers.formatDecimal(account.balance, 1, 2)} + ')'">
+                                    Account
+                                </option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="amount" class="form-label">Amount</label>
+                            <div class="input-group">
+                                <span class="input-group-text">$</span>
+                                <input type="number" class="form-control" id="amount" name="amount"
+                                       step="0.01" min="0.01" placeholder="0.00" required>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="description" class="form-label">Description (Optional)</label>
+                            <input type="text" class="form-control" id="description" name="description"
+                                   placeholder="e.g., ATM withdrawal" maxlength="500">
+                        </div>
+
+                        <div class="alert alert-warning">
+                            <i class="bi bi-exclamation-triangle me-2"></i>
+                            Make sure you have sufficient balance in your account before withdrawing.
+                        </div>
+
+                        <div class="d-grid gap-2">
+                            <button type="submit" class="btn btn-warning btn-lg">
+                                <i class="bi bi-dash-circle me-1"></i> Withdraw
+                            </button>
+                            <a th:href="@{/transactions}" class="btn btn-outline-secondary">Cancel</a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+</body>
+</html>
