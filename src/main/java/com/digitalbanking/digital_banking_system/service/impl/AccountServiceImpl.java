@@ -9,7 +9,6 @@ import com.digitalbanking.digital_banking_system.entity.Account;
 import com.digitalbanking.digital_banking_system.entity.Transaction;
 import com.digitalbanking.digital_banking_system.entity.User;
 import com.digitalbanking.digital_banking_system.enums.AccountStatus;
-import com.digitalbanking.digital_banking_system.enums.TransactionType;
 import com.digitalbanking.digital_banking_system.exception.AccountNotActiveException;
 import com.digitalbanking.digital_banking_system.exception.InvalidOperationException;
 import com.digitalbanking.digital_banking_system.exception.ResourceNotFoundException;
