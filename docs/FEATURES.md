@@ -31,12 +31,12 @@ This document provides a comprehensive breakdown of all features in the Digital 
 > As a new customer, I want to register for a banking account so that I can access digital banking services.
 
 **Acceptance Criteria:**
-- [ ] User can register with email, password, first name, last name, and phone
-- [ ] Email must be unique in the system
-- [ ] Password must meet security requirements (min 8 chars, uppercase, number, special char)
-- [ ] User receives confirmation after successful registration
-- [ ] System prevents duplicate registrations
-- [ ] User is automatically assigned CUSTOMER role
+- [x] User can register with email, password, first name, last name, and phone
+- [x] Email must be unique in the system
+- [x] Password must meet security requirements (min 8 chars)
+- [x] User receives confirmation after successful registration
+- [x] System prevents duplicate registrations
+- [x] User is automatically assigned CUSTOMER role
 
 **Business Rules:**
 | Rule ID | Rule Description |
@@ -66,11 +66,11 @@ Validation: CreateUserRequest DTO with Bean Validation
 > As a registered user, I want to log in to my account so that I can access my banking services securely.
 
 **Acceptance Criteria:**
-- [ ] User can log in with email and password
-- [ ] System returns JWT access token and refresh token on success
-- [ ] System returns appropriate error for invalid credentials
-- [ ] Suspended/Inactive users cannot log in
-- [ ] Failed login attempts are logged
+- [x] User can log in with email and password
+- [x] System returns JWT access token and refresh token on success
+- [x] System returns appropriate error for invalid credentials
+- [x] Suspended/Inactive users cannot log in
+- [x] Failed login attempts are logged
 
 **Business Rules:**
 | Rule ID | Rule Description |
@@ -102,10 +102,10 @@ Validation: CreateUserRequest DTO with Bean Validation
 > As a logged-in user, I want my session to remain active so that I don't have to log in repeatedly.
 
 **Acceptance Criteria:**
-- [ ] User can exchange valid refresh token for new access token
-- [ ] Old refresh token is invalidated after use
-- [ ] Invalid/expired refresh tokens are rejected
-- [ ] New refresh token is issued with the new access token
+- [x] User can exchange valid refresh token for new access token
+- [x] Old refresh token is invalidated after use
+- [x] Invalid/expired refresh tokens are rejected
+- [x] New refresh token is issued with the new access token
 
 ---
 
@@ -119,11 +119,11 @@ Validation: CreateUserRequest DTO with Bean Validation
 > As a user, I want to change my password so that I can maintain account security.
 
 **Acceptance Criteria:**
-- [ ] User must provide current password
-- [ ] New password must meet security requirements
-- [ ] New password must be different from current password
-- [ ] All active sessions are invalidated after password change
-- [ ] User is notified of password change
+- [x] User must provide current password
+- [x] New password must meet security requirements
+- [x] New password must be different from current password
+- [x] All active sessions are invalidated after password change
+- [x] User is notified of password change
 
 ---
 
@@ -137,9 +137,9 @@ Validation: CreateUserRequest DTO with Bean Validation
 > As a logged-in user, I want to log out so that my session is terminated securely.
 
 **Acceptance Criteria:**
-- [ ] User's current token is invalidated
-- [ ] User cannot use the invalidated token for further requests
-- [ ] System returns success confirmation
+- [x] User's current token is invalidated
+- [x] User cannot use the invalidated token for further requests
+- [x] System returns success confirmation
 
 ---
 
@@ -155,10 +155,10 @@ Validation: CreateUserRequest DTO with Bean Validation
 > As a user, I want to view my profile so that I can see my account information.
 
 **Acceptance Criteria:**
-- [ ] User can view their personal information (name, email, phone)
-- [ ] User can see their account summary (number of accounts, total balance)
-- [ ] User can see their account status and registration date
-- [ ] Sensitive information (password) is never displayed
+- [x] User can view their personal information (name, email, phone)
+- [x] User can see their account summary (number of accounts, total balance)
+- [x] User can see their account status and registration date
+- [x] Sensitive information (password) is never displayed
 
 **UI Mockup - Profile Page:**
 ```
@@ -191,11 +191,11 @@ Validation: CreateUserRequest DTO with Bean Validation
 > As a user, I want to update my profile so that my information stays current.
 
 **Acceptance Criteria:**
-- [ ] User can update first name, last name, and phone number
-- [ ] Email cannot be changed (contact support for email change)
-- [ ] Changes are saved immediately
-- [ ] User receives confirmation of successful update
-- [ ] Audit log is created for profile changes
+- [x] User can update first name, last name, and phone number
+- [x] Email cannot be changed (contact support for email change)
+- [x] Changes are saved immediately
+- [x] User receives confirmation of successful update
+- [x] Audit log is created for profile changes
 
 ---
 
@@ -211,11 +211,11 @@ Validation: CreateUserRequest DTO with Bean Validation
 > As a user, I want to create a new bank account so that I can start banking.
 
 **Acceptance Criteria:**
-- [ ] User can create SAVINGS or CURRENT account
-- [ ] User can make an optional initial deposit
-- [ ] System generates unique 10-digit account number
-- [ ] Account is created with ACTIVE status
-- [ ] User receives account creation confirmation with details
+- [x] User can create SAVINGS or CURRENT account
+- [x] User can make an optional initial deposit
+- [x] System generates unique 16-digit account number
+- [x] Account is created with ACTIVE status
+- [x] User receives account creation confirmation with details
 
 **Business Rules:**
 | Rule ID | Rule Description |
@@ -245,10 +245,10 @@ Example: 2025000001
 > As a user, I want to see all my bank accounts so that I can manage them.
 
 **Acceptance Criteria:**
-- [ ] User sees list of all their accounts
-- [ ] Each account shows: account number, type, balance, status
-- [ ] User can filter accounts by status or type
-- [ ] Accounts are sorted by creation date (newest first)
+- [x] User sees list of all their accounts
+- [x] Each account shows: account number, type, balance, status
+- [x] User can filter accounts by status or type
+- [x] Accounts are sorted by creation date (newest first)
 
 **UI Mockup - Account List:**
 ```
@@ -283,10 +283,10 @@ Example: 2025000001
 > As a user, I want to view my account details so that I can see complete account information.
 
 **Acceptance Criteria:**
-- [ ] User can view account number, type, balance, status
-- [ ] User can see account creation and last update dates
-- [ ] User can view recent transactions (last 5)
-- [ ] User can navigate to full transaction history
+- [x] User can view account number, type, balance, status
+- [x] User can see account creation and last update dates
+- [x] User can view recent transactions (last 5)
+- [x] User can navigate to full transaction history
 
 ---
 
@@ -300,10 +300,10 @@ Example: 2025000001
 > As a user, I want to check my account balance quickly so that I know my available funds.
 
 **Acceptance Criteria:**
-- [ ] Balance is displayed in real-time
-- [ ] Balance shows currency (INR)
-- [ ] Balance timestamp is shown
-- [ ] User can only view balance of their own accounts
+- [x] Balance is displayed in real-time
+- [x] Balance shows currency (INR)
+- [x] Balance timestamp is shown
+- [x] User can only view balance of their own accounts
 
 ---
 
@@ -319,11 +319,11 @@ Example: 2025000001
 > As a user, I want to deposit money into my account so that I can increase my balance.
 
 **Acceptance Criteria:**
-- [ ] User can deposit any positive amount
-- [ ] Account balance is updated immediately
-- [ ] Transaction record is created with COMPLETED status
-- [ ] User receives deposit confirmation with reference ID
-- [ ] Audit log is created
+- [x] User can deposit any positive amount
+- [x] Account balance is updated immediately
+- [x] Transaction record is created with COMPLETED status
+- [x] User receives deposit confirmation with reference ID
+- [x] Audit log is created
 
 **Business Rules:**
 | Rule ID | Rule Description |
@@ -359,11 +359,11 @@ Example: 2025000001
 > As a user, I want to withdraw money from my account so that I can access my funds.
 
 **Acceptance Criteria:**
-- [ ] User can withdraw amount up to available balance
-- [ ] Account balance is updated immediately
-- [ ] Transaction record is created with COMPLETED status
-- [ ] User receives withdrawal confirmation with reference ID
-- [ ] Insufficient balance shows appropriate error
+- [x] User can withdraw amount up to available balance
+- [x] Account balance is updated immediately
+- [x] Transaction record is created with COMPLETED status
+- [x] User receives withdrawal confirmation with reference ID
+- [x] Insufficient balance shows appropriate error
 
 **Business Rules:**
 | Rule ID | Rule Description |
@@ -385,12 +385,12 @@ Example: 2025000001
 > As a user, I want to transfer money to another account so that I can make payments.
 
 **Acceptance Criteria:**
-- [ ] User can transfer to any valid account in the system
-- [ ] User can transfer from their own accounts only
-- [ ] Source account balance is debited
-- [ ] Destination account balance is credited
-- [ ] Single atomic transaction (both succeed or both fail)
-- [ ] User receives transfer confirmation
+- [x] User can transfer to any valid account in the system
+- [x] User can transfer from their own accounts only
+- [x] Source account balance is debited
+- [x] Destination account balance is credited
+- [x] Single atomic transaction (both succeed or both fail)
+- [x] User receives transfer confirmation
 
 **Business Rules:**
 | Rule ID | Rule Description |
@@ -478,12 +478,12 @@ Example: 2025000001
 > As a user, I want to view my transaction history so that I can track my financial activities.
 
 **Acceptance Criteria:**
-- [ ] User can view all transactions for their accounts
-- [ ] Transactions show: date, type, amount, status, reference ID
-- [ ] User can filter by account, type, date range
-- [ ] User can sort by date, amount
-- [ ] Pagination for large transaction lists
-- [ ] User can search by reference ID
+- [x] User can view all transactions for their accounts
+- [x] Transactions show: date, type, amount, status, reference ID
+- [x] User can filter by account, type, date range
+- [x] User can sort by date, amount
+- [x] Pagination for large transaction lists
+- [x] User can search by reference ID
 
 **Filter Options:**
 | Filter | Values |
@@ -524,11 +524,11 @@ Example: 2025000001
 > As a user, I want to view transaction details so that I can see complete information about a specific transaction.
 
 **Acceptance Criteria:**
-- [ ] User can view full transaction details by reference ID
-- [ ] Shows: reference ID, type, amount, accounts involved, status
-- [ ] Shows transaction timestamp
-- [ ] Shows balance after transaction
-- [ ] User can only view transactions for their own accounts
+- [x] User can view full transaction details by reference ID
+- [x] Shows: reference ID, type, amount, accounts involved, status
+- [x] Shows transaction timestamp
+- [x] Shows balance after transaction
+- [x] User can only view transactions for their own accounts
 
 ---
 
@@ -544,11 +544,11 @@ Example: 2025000001
 > As an admin, I want to view all users so that I can manage the customer base.
 
 **Acceptance Criteria:**
-- [ ] Admin can view list of all users
-- [ ] Shows: name, email, status, account count, total balance
-- [ ] Admin can search by name or email
-- [ ] Admin can filter by status
-- [ ] Pagination for large user lists
+- [x] Admin can view list of all users
+- [x] Shows: name, email, status, account count, total balance
+- [x] Admin can search by name or email
+- [x] Admin can filter by status
+- [x] Pagination for large user lists
 
 ---
 
@@ -562,11 +562,11 @@ Example: 2025000001
 > As an admin, I want to manage user status so that I can control account access.
 
 **Acceptance Criteria:**
-- [ ] Admin can change user status to ACTIVE, INACTIVE, or SUSPENDED
-- [ ] Admin must provide reason for status change
-- [ ] Status change is logged in audit trail
-- [ ] User is notified of status change (optional)
-- [ ] Suspended users cannot log in
+- [x] Admin can change user status to ACTIVE, INACTIVE, or SUSPENDED
+- [x] Admin must provide reason for status change
+- [x] Status change is logged in audit trail
+- [x] User is notified of status change (optional)
+- [x] Suspended users cannot log in
 
 **Status Transitions:**
 ```
@@ -591,10 +591,10 @@ INACTIVE ◄───────┘ (Admin reactivates)
 > As an admin, I want to manage account status so that I can control account operations.
 
 **Acceptance Criteria:**
-- [ ] Admin can change account status to ACTIVE, INACTIVE, or FROZEN
-- [ ] Admin must provide reason for status change
-- [ ] Frozen accounts cannot perform any transactions
-- [ ] Status change is logged in audit trail
+- [x] Admin can change account status to ACTIVE, INACTIVE, or FROZEN
+- [x] Admin must provide reason for status change
+- [x] Frozen accounts cannot perform any transactions
+- [x] Status change is logged in audit trail
 
 ---
 
@@ -608,11 +608,11 @@ INACTIVE ◄───────┘ (Admin reactivates)
 > As an admin, I want to see dashboard statistics so that I can monitor system health.
 
 **Acceptance Criteria:**
-- [ ] Shows total users (by status)
-- [ ] Shows total accounts (by type)
-- [ ] Shows transaction volume (today, this month)
-- [ ] Shows recent activity summary
-- [ ] Data refreshes periodically
+- [x] Shows total users (by status)
+- [x] Shows total accounts (by type)
+- [x] Shows transaction volume (today, this month)
+- [x] Shows recent activity summary
+- [x] Data refreshes periodically
 
 **UI Mockup - Admin Dashboard:**
 ```
@@ -654,11 +654,11 @@ INACTIVE ◄───────┘ (Admin reactivates)
 > As a user, I want to generate an account statement so that I can have a record of my transactions.
 
 **Acceptance Criteria:**
-- [ ] User can select date range (start and end date)
-- [ ] Statement shows opening and closing balance
-- [ ] Statement lists all transactions in the period
-- [ ] Shows total credits and debits
-- [ ] Available in JSON format (PDF optional)
+- [x] User can select date range (start and end date)
+- [x] Statement shows opening and closing balance
+- [x] Statement lists all transactions in the period
+- [x] Shows total credits and debits
+- [x] Available in JSON format (PDF optional)
 
 **Statement Format:**
 ```
