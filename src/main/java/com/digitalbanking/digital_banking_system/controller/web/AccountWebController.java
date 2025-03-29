@@ -1,9 +1,7 @@
 package com.digitalbanking.digital_banking_system.controller.web;
 
-import com.digitalbanking.digital_banking_system.dto.request.CreateAccountRequest;
 import com.digitalbanking.digital_banking_system.dto.response.AccountDTO;
 import com.digitalbanking.digital_banking_system.dto.response.TransactionDTO;
-import com.digitalbanking.digital_banking_system.enums.AccountType;
 import com.digitalbanking.digital_banking_system.service.AccountService;
 import com.digitalbanking.digital_banking_system.service.TransactionService;
 import org.springframework.data.domain.Page;
@@ -34,24 +32,12 @@ public class AccountWebController {
         return "accounts/list";
     }
 
+    // Account creation is automatic during registration
+    // Redirect any attempts to create account to accounts page
     @GetMapping("/create")
-    public String showCreateForm(Model model) {
-        model.addAttribute("accountTypes", AccountType.values());
-        return "accounts/create";
-    }
-
-    @PostMapping("/create")
-    public String createAccount(@ModelAttribute CreateAccountRequest request,
-                                RedirectAttributes redirectAttributes) {
-        try {
-            AccountDTO account = accountService.createAccount(request);
-            redirectAttributes.addFlashAttribute("success",
-                    "Account created successfully! Account Number: " + account.getAccountNumber());
-            return "redirect:/accounts";
-        } catch (Exception e) {
-            redirectAttributes.addFlashAttribute("error", e.getMessage());
-            return "redirect:/accounts/create";
-        }
+    public String showCreateForm(RedirectAttributes redirectAttributes) {
+        redirectAttributes.addFlashAttribute("info", "Your account was created automatically during registration.");
+        return "redirect:/accounts";
     }
 
     @GetMapping("/{accountNumber}")
