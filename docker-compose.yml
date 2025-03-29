@@ -1,6 +1,27 @@
 version: '3.8'
 
 services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: digital-banking-db
+    environment:
+      - POSTGRES_DB=digitalbank
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=1234
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - banking-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Spring Boot Application
   app:
     build: .
     container_name: digital-banking-app
@@ -8,10 +29,15 @@ services:
       - "8080:8080"
     environment:
       - SPRING_PROFILES_ACTIVE=docker
-      - SPRING_DATASOURCE_URL=jdbc:h2:mem:digitalbank;DB_CLOSE_DELAY=-1
-      - SPRING_DATASOURCE_USERNAME=sa
-      - SPRING_DATASOURCE_PASSWORD=
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/digitalbank
+      - SPRING_DATASOURCE_USERNAME=postgres
+      - SPRING_DATASOURCE_PASSWORD=1234
+      - SPRING_JPA_HIBERNATE_DDL_AUTO=update
+      - SPRING_JPA_PROPERTIES_HIBERNATE_DIALECT=org.hibernate.dialect.PostgreSQLDialect
       - JWT_SECRET=dockerSecretKeyForJWTTokenGenerationAndValidation2025
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - banking-network
     healthcheck:
@@ -21,22 +47,9 @@ services:
       retries: 3
       start_period: 60s
 
-  # Optional: Add Oracle database for production
-  # oracle-db:
-  #   image: container-registry.oracle.com/database/express:21.3.0-xe
-  #   container_name: digital-banking-db
-  #   ports:
-  #     - "1521:1521"
-  #   environment:
-  #     - ORACLE_PWD=password
-  #   volumes:
-  #     - oracle-data:/opt/oracle/oradata
-  #   networks:
-  #     - banking-network
-
 networks:
   banking-network:
     driver: bridge
 
-# volumes:
-#   oracle-data:
+volumes:
+  postgres-data:

@@ -69,9 +69,10 @@
 		</dependency>
 
 		<!-- Database -->
+		<!-- PostgreSQL for production -->
 		<dependency>
-			<groupId>com.oracle.database.jdbc</groupId>
-			<artifactId>ojdbc11</artifactId>
+			<groupId>org.postgresql</groupId>
+			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>
 		</dependency>
 		<!-- H2 for development and testing -->
