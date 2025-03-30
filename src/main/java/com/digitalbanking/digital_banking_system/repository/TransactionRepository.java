@@ -30,10 +30,10 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     @Query("SELECT t FROM Transaction t WHERE t.fromAccount = :account OR t.toAccount = :account ORDER BY t.createdAt DESC")
     Page<Transaction> findByAccount(@Param("account") Account account, Pageable pageable);
 
-    @Query("SELECT t FROM Transaction t WHERE (t.fromAccount.id = :accountId OR t.toAccount.id = :accountId) ORDER BY t.createdAt DESC")
+    @Query("SELECT t FROM Transaction t LEFT JOIN t.fromAccount fa LEFT JOIN t.toAccount ta WHERE (fa.id = :accountId OR ta.id = :accountId) ORDER BY t.createdAt DESC")
     List<Transaction> findByAccountId(@Param("accountId") Long accountId);
 
-    @Query("SELECT t FROM Transaction t WHERE (t.fromAccount.id = :accountId OR t.toAccount.id = :accountId) ORDER BY t.createdAt DESC")
+    @Query("SELECT t FROM Transaction t LEFT JOIN t.fromAccount fa LEFT JOIN t.toAccount ta WHERE (fa.id = :accountId OR ta.id = :accountId) ORDER BY t.createdAt DESC")
     Page<Transaction> findByAccountId(@Param("accountId") Long accountId, Pageable pageable);
 
     List<Transaction> findByType(TransactionType type);
@@ -47,13 +47,13 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
             @Param("endDate") LocalDateTime endDate
     );
 
-    @Query("SELECT t FROM Transaction t WHERE t.fromAccount.user.id = :userId OR t.toAccount.user.id = :userId ORDER BY t.createdAt DESC")
+    @Query("SELECT t FROM Transaction t LEFT JOIN t.fromAccount fa LEFT JOIN t.toAccount ta WHERE (fa.user.id = :userId OR ta.user.id = :userId) ORDER BY t.createdAt DESC")
     List<Transaction> findByUserId(@Param("userId") Long userId);
 
-    @Query("SELECT t FROM Transaction t WHERE t.fromAccount.user.id = :userId OR t.toAccount.user.id = :userId ORDER BY t.createdAt DESC")
+    @Query("SELECT t FROM Transaction t LEFT JOIN t.fromAccount fa LEFT JOIN t.toAccount ta WHERE (fa.user.id = :userId OR ta.user.id = :userId) ORDER BY t.createdAt DESC")
     Page<Transaction> findByUserId(@Param("userId") Long userId, Pageable pageable);
 
-    @Query("SELECT COUNT(t) FROM Transaction t WHERE t.fromAccount.id = :accountId OR t.toAccount.id = :accountId")
+    @Query("SELECT COUNT(t) FROM Transaction t LEFT JOIN t.fromAccount fa LEFT JOIN t.toAccount ta WHERE (fa.id = :accountId OR ta.id = :accountId)")
     long countByAccountId(@Param("accountId") Long accountId);
 
     boolean existsByReferenceId(String referenceId);
