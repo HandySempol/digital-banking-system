@@ -31,7 +31,7 @@
                         </div>
                         <div class="col-md-6 mb-3">
                             <label class="text-muted">Current Balance</label>
-                            <p class="h3 text-primary" th:text="'$' + ${#numbers.formatDecimal(account.balance, 1, 2)}">$0.00</p>
+                            <p class="h3 text-primary" th:text="'₹' + ${#numbers.formatDecimal(account.balance, 1, 2)}">₹0.00</p>
                         </div>
                         <div class="col-md-6 mb-3">
                             <label class="text-muted">Status</label>
@@ -106,10 +106,10 @@
                             <td th:text="${txn.description}">Description</td>
                             <td class="text-end"
                                 th:classappend="${txn.type.name() == 'DEPOSIT' || (txn.type.name() == 'TRANSFER' && txn.toAccountNumber == account.accountNumber)} ? 'text-success' : 'text-danger'"
-                                th:text="(${txn.type.name() == 'DEPOSIT' || (txn.type.name() == 'TRANSFER' && txn.toAccountNumber == account.accountNumber)} ? '+' : '-') + '$' + ${#numbers.formatDecimal(txn.amount, 1, 2)}">
+                                th:text="(${txn.type.name() == 'DEPOSIT' || (txn.type.name() == 'TRANSFER' && txn.toAccountNumber == account.accountNumber)} ? '+₹' : '-₹') + ${#numbers.formatDecimal(txn.amount, 1, 2)}">
                                 Amount
                             </td>
-                            <td class="text-end" th:text="${txn.balanceAfter != null} ? '$' + ${#numbers.formatDecimal(txn.balanceAfter, 1, 2)} : '-'">Balance</td>
+                            <td class="text-end" th:text="${txn.balanceAfter != null} ? '₹' + ${#numbers.formatDecimal(txn.balanceAfter, 1, 2)} : '-'">Balance</td>
                         </tr>
                     </tbody>
                 </table>

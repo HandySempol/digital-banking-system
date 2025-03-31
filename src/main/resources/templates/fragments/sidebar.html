@@ -8,17 +8,17 @@
     <div class="position-sticky pt-3 sidebar-sticky">
         <ul class="nav flex-column">
             <li class="nav-item">
-                <a class="nav-link" th:classappend="${#httpServletRequest.requestURI == '/dashboard'} ? 'active'" th:href="@{/dashboard}">
+                <a class="nav-link" th:href="@{/dashboard}">
                     <i class="bi bi-speedometer2 me-2"></i>Dashboard
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link" th:classappend="${#httpServletRequest.requestURI.startsWith('/accounts')} ? 'active'" th:href="@{/accounts}">
-                    <i class="bi bi-wallet2 me-2"></i>Accounts
+                <a class="nav-link" th:href="@{/accounts}">
+                    <i class="bi bi-wallet2 me-2"></i>My Account
                 </a>
             </li>
             <li class="nav-item">
-                <a class="nav-link" th:classappend="${#httpServletRequest.requestURI == '/transactions'} ? 'active'" th:href="@{/transactions}">
+                <a class="nav-link" th:href="@{/transactions}">
                     <i class="bi bi-clock-history me-2"></i>Transactions
                 </a>
             </li>
@@ -41,11 +41,6 @@
             <li class="nav-item">
                 <a class="nav-link" th:href="@{/transactions/withdraw}">
                     <i class="bi bi-dash-circle me-2"></i>Withdraw
-                </a>
-            </li>
-            <li class="nav-item">
-                <a class="nav-link" th:href="@{/accounts/create}">
-                    <i class="bi bi-plus-square me-2"></i>New Account
                 </a>
             </li>
         </ul>
