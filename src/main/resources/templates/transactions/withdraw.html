@@ -20,32 +20,55 @@
                     <h5 class="mb-0"><i class="bi bi-dash-circle me-2"></i>Withdraw Money</h5>
                 </div>
                 <div class="card-body">
-                    <form th:action="@{/transactions/withdraw}" method="post">
+                    <form id="withdrawForm" th:action="@{/transactions/withdraw}" method="post" novalidate>
                         <div class="mb-3">
-                            <label for="accountNumber" class="form-label">From Account</label>
+                            <label for="accountNumber" class="form-label">From Account <span class="text-danger">*</span></label>
                             <select class="form-select" id="accountNumber" name="accountNumber" required>
                                 <option value="">Select account...</option>
                                 <option th:each="account : ${accounts}"
                                         th:value="${account.accountNumber}"
-                                        th:text="${account.accountNumber} + ' - ' + ${account.accountType} + ' ($' + ${#numbers.formatDecimal(account.balance, 1, 2)} + ')'">
+                                        th:data-balance="${account.balance}"
+                                        th:text="${account.accountNumber} + ' - ' + ${account.accountType} + ' (₹' + ${#numbers.formatDecimal(account.balance, 1, 2)} + ')'">
                                     Account
                                 </option>
                             </select>
+                            <div class="invalid-feedback">Please select an account.</div>
+                        </div>
+
+                        <!-- Available Balance Display -->
+                        <div id="balanceInfo" class="alert alert-info py-2 d-none">
+                            <small><i class="bi bi-wallet2 me-1"></i>Available Balance: <strong id="availableBalance">₹0.00</strong></small>
                         </div>
 
                         <div class="mb-3">
-                            <label for="amount" class="form-label">Amount</label>
+                            <label for="amount" class="form-label">Amount <span class="text-danger">*</span></label>
                             <div class="input-group">
-                                <span class="input-group-text">$</span>
+                                <span class="input-group-text">₹</span>
                                 <input type="number" class="form-control" id="amount" name="amount"
-                                       step="0.01" min="0.01" placeholder="0.00" required>
+                                       step="0.01" min="0.01" max="50000" placeholder="0.00" required>
+                                <div class="invalid-feedback" id="amountError">Please enter a valid amount.</div>
                             </div>
+                            <small class="text-muted">Minimum: ₹0.01 | Maximum: ₹50,000 per transaction</small>
                         </div>
 
                         <div class="mb-3">
-                            <label for="description" class="form-label">Description (Optional)</label>
+                            <label for="description" class="form-label">Description</label>
                             <input type="text" class="form-control" id="description" name="description"
                                    placeholder="e.g., ATM withdrawal" maxlength="500">
+                            <small class="text-muted">Optional - Max 500 characters</small>
+                        </div>
+
+                        <!-- Withdrawal Summary -->
+                        <div id="withdrawSummary" class="card bg-light mb-3 d-none">
+                            <div class="card-body py-2">
+                                <h6 class="card-title mb-2"><i class="bi bi-receipt me-1"></i>Withdrawal Summary</h6>
+                                <div class="row small">
+                                    <div class="col-6">Withdrawal Amount:</div>
+                                    <div class="col-6 text-end text-danger"><strong id="summaryAmount">-₹0.00</strong></div>
+                                    <div class="col-6">Remaining Balance:</div>
+                                    <div class="col-6 text-end"><strong id="summaryRemaining">₹0.00</strong></div>
+                                </div>
+                            </div>
                         </div>
 
                         <div class="alert alert-warning">
@@ -54,8 +77,9 @@
                         </div>
 
                         <div class="d-grid gap-2">
-                            <button type="submit" class="btn btn-warning btn-lg">
-                                <i class="bi bi-dash-circle me-1"></i> Withdraw
+                            <button type="submit" class="btn btn-warning btn-lg" id="submitBtn">
+                                <span id="submitText"><i class="bi bi-dash-circle me-1"></i> Withdraw</span>
+                                <span id="submitSpinner" class="spinner-border spinner-border-sm ms-1 d-none" role="status"></span>
                             </button>
                             <a th:href="@{/transactions}" class="btn btn-outline-secondary">Cancel</a>
                         </div>
@@ -64,6 +88,128 @@
             </div>
         </div>
     </div>
+
+    <script th:inline="javascript">
+        document.addEventListener('DOMContentLoaded', function() {
+            const form = document.getElementById('withdrawForm');
+            const accountSelect = document.getElementById('accountNumber');
+            const amountInput = document.getElementById('amount');
+            const balanceInfo = document.getElementById('balanceInfo');
+            const availableBalance = document.getElementById('availableBalance');
+            const withdrawSummary = document.getElementById('withdrawSummary');
+            const summaryAmount = document.getElementById('summaryAmount');
+            const summaryRemaining = document.getElementById('summaryRemaining');
+            const submitBtn = document.getElementById('submitBtn');
+            const submitText = document.getElementById('submitText');
+            const submitSpinner = document.getElementById('submitSpinner');
+
+            let currentBalance = 0;
+
+            // Show balance when account is selected
+            accountSelect.addEventListener('change', function() {
+                const selectedOption = this.options[this.selectedIndex];
+                if (selectedOption.value) {
+                    currentBalance = parseFloat(selectedOption.getAttribute('data-balance')) || 0;
+                    availableBalance.textContent = '₹' + currentBalance.toFixed(2);
+                    balanceInfo.classList.remove('d-none');
+                    this.classList.remove('is-invalid');
+                    this.classList.add('is-valid');
+                    // Re-validate amount with new balance
+                    if (amountInput.value) {
+                        validateAmount();
+                    }
+                    updateSummary();
+                } else {
+                    balanceInfo.classList.add('d-none');
+                    withdrawSummary.classList.add('d-none');
+                    this.classList.remove('is-valid');
+                }
+            });
+
+            // Validate amount function
+            function validateAmount() {
+                const amount = parseFloat(amountInput.value) || 0;
+                const amountError = document.getElementById('amountError');
+
+                if (amount <= 0) {
+                    amountError.textContent = 'Amount must be greater than ₹0.';
+                    amountInput.classList.add('is-invalid');
+                    amountInput.classList.remove('is-valid');
+                    return false;
+                } else if (amount > 50000) {
+                    amountError.textContent = 'Amount cannot exceed ₹50,000 per transaction.';
+                    amountInput.classList.add('is-invalid');
+                    amountInput.classList.remove('is-valid');
+                    return false;
+                } else if (accountSelect.value && amount > currentBalance) {
+                    amountError.textContent = 'Insufficient balance. Available: ₹' + currentBalance.toFixed(2);
+                    amountInput.classList.add('is-invalid');
+                    amountInput.classList.remove('is-valid');
+                    return false;
+                } else {
+                    amountInput.classList.remove('is-invalid');
+                    amountInput.classList.add('is-valid');
+                    return true;
+                }
+            }
+
+            // Validate amount on input
+            amountInput.addEventListener('input', function() {
+                validateAmount();
+                updateSummary();
+            });
+
+            amountInput.addEventListener('blur', function() {
+                if (this.value) {
+                    this.value = parseFloat(this.value).toFixed(2);
+                }
+            });
+
+            // Update withdrawal summary
+            function updateSummary() {
+                const amount = parseFloat(amountInput.value) || 0;
+
+                if (accountSelect.value && amount > 0 && amount <= currentBalance && amount <= 50000) {
+                    summaryAmount.textContent = '-₹' + amount.toFixed(2);
+                    summaryRemaining.textContent = '₹' + (currentBalance - amount).toFixed(2);
+                    withdrawSummary.classList.remove('d-none');
+                } else {
+                    withdrawSummary.classList.add('d-none');
+                }
+            }
+
+            // Form validation on submit
+            form.addEventListener('submit', function(e) {
+                let isValid = true;
+
+                // Validate account selection
+                if (!accountSelect.value) {
+                    accountSelect.classList.add('is-invalid');
+                    isValid = false;
+                }
+
+                // Validate amount
+                if (!validateAmount()) {
+                    isValid = false;
+                }
+
+                if (!isValid) {
+                    e.preventDefault();
+                    const firstError = document.querySelector('.is-invalid');
+                    if (firstError) {
+                        firstError.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        firstError.focus();
+                    }
+                    return;
+                }
+
+                // Show loading state
+                submitBtn.disabled = true;
+                submitText.innerHTML = '<i class="bi bi-hourglass-split me-1"></i> Processing...';
+                submitSpinner.classList.remove('d-none');
+            });
+        });
+    </script>
 </main>
 </body>
 </html>

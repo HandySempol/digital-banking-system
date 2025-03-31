@@ -65,7 +65,7 @@
                             <td th:text="${txn.description ?: '-'}">Description</td>
                             <td class="text-end fw-bold"
                                 th:classappend="${txn.type.name() == 'DEPOSIT'} ? 'text-success' : 'text-danger'"
-                                th:text="(${txn.type.name() == 'DEPOSIT'} ? '+' : '-') + '$' + ${#numbers.formatDecimal(txn.amount, 1, 2)}">
+                                th:text="(${txn.type.name() == 'DEPOSIT'} ? '+₹' : '-₹') + ${#numbers.formatDecimal(txn.amount, 1, 2)}">
                                 Amount
                             </td>
                             <td>

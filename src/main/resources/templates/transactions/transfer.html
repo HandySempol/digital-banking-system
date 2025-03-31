@@ -20,43 +20,72 @@
                     <h5 class="mb-0"><i class="bi bi-arrow-left-right me-2"></i>Transfer Money</h5>
                 </div>
                 <div class="card-body">
-                    <form th:action="@{/transactions/transfer}" method="post">
+                    <form id="transferForm" th:action="@{/transactions/transfer}" method="post" novalidate>
                         <div class="mb-3">
-                            <label for="fromAccountNumber" class="form-label">From Account</label>
+                            <label for="fromAccountNumber" class="form-label">From Account <span class="text-danger">*</span></label>
                             <select class="form-select" id="fromAccountNumber" name="fromAccountNumber" required>
                                 <option value="">Select source account...</option>
                                 <option th:each="account : ${accounts}"
                                         th:value="${account.accountNumber}"
-                                        th:text="${account.accountNumber} + ' - ' + ${account.accountType} + ' ($' + ${#numbers.formatDecimal(account.balance, 1, 2)} + ')'">
+                                        th:data-balance="${account.balance}"
+                                        th:text="${account.accountNumber} + ' - ' + ${account.accountType} + ' (₹' + ${#numbers.formatDecimal(account.balance, 1, 2)} + ')'">
                                     Account
                                 </option>
                             </select>
+                            <div class="invalid-feedback">Please select a source account.</div>
+                        </div>
+
+                        <!-- Available Balance Display -->
+                        <div id="balanceInfo" class="alert alert-info py-2 d-none">
+                            <small><i class="bi bi-wallet2 me-1"></i>Available Balance: <strong id="availableBalance">₹0.00</strong></small>
                         </div>
 
                         <div class="mb-3">
-                            <label for="toAccountNumber" class="form-label">To Account Number</label>
+                            <label for="toAccountNumber" class="form-label">To Account Number <span class="text-danger">*</span></label>
                             <input type="text" class="form-control" id="toAccountNumber" name="toAccountNumber"
-                                   placeholder="Enter destination account number" required>
+                                   placeholder="Enter destination account number" required
+                                   pattern="[0-9]{10,16}" minlength="10" maxlength="16">
+                            <div class="invalid-feedback" id="toAccountError">Please enter a valid account number (10-16 digits).</div>
+                            <small class="text-muted">Enter the recipient's account number</small>
                         </div>
 
                         <div class="mb-3">
-                            <label for="amount" class="form-label">Amount</label>
+                            <label for="amount" class="form-label">Amount <span class="text-danger">*</span></label>
                             <div class="input-group">
-                                <span class="input-group-text">$</span>
+                                <span class="input-group-text">₹</span>
                                 <input type="number" class="form-control" id="amount" name="amount"
-                                       step="0.01" min="0.01" placeholder="0.00" required>
+                                       step="0.01" min="0.01" max="500000" placeholder="0.00" required>
+                                <div class="invalid-feedback" id="amountError">Please enter a valid amount.</div>
+                            </div>
+                            <small class="text-muted">Minimum: ₹0.01 | Maximum: ₹500,000</small>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="description" class="form-label">Description</label>
+                            <input type="text" class="form-control" id="description" name="description"
+                                   placeholder="e.g., Payment for services" maxlength="500">
+                            <small class="text-muted">Optional - Max 500 characters</small>
+                        </div>
+
+                        <!-- Transfer Summary -->
+                        <div id="transferSummary" class="card bg-light mb-3 d-none">
+                            <div class="card-body py-2">
+                                <h6 class="card-title mb-2"><i class="bi bi-receipt me-1"></i>Transfer Summary</h6>
+                                <div class="row small">
+                                    <div class="col-6">Amount:</div>
+                                    <div class="col-6 text-end"><strong id="summaryAmount">₹0.00</strong></div>
+                                    <div class="col-6">To Account:</div>
+                                    <div class="col-6 text-end"><strong id="summaryTo">-</strong></div>
+                                    <div class="col-6">Remaining Balance:</div>
+                                    <div class="col-6 text-end"><strong id="summaryRemaining">₹0.00</strong></div>
+                                </div>
                             </div>
                         </div>
 
-                        <div class="mb-3">
-                            <label for="description" class="form-label">Description (Optional)</label>
-                            <input type="text" class="form-control" id="description" name="description"
-                                   placeholder="e.g., Payment for services" maxlength="500">
-                        </div>
-
                         <div class="d-grid gap-2">
-                            <button type="submit" class="btn btn-primary btn-lg">
-                                <i class="bi bi-send me-1"></i> Transfer
+                            <button type="submit" class="btn btn-primary btn-lg" id="submitBtn">
+                                <span id="submitText"><i class="bi bi-send me-1"></i> Transfer</span>
+                                <span id="submitSpinner" class="spinner-border spinner-border-sm ms-1 d-none" role="status"></span>
                             </button>
                             <a th:href="@{/transactions}" class="btn btn-outline-secondary">Cancel</a>
                         </div>
@@ -65,6 +94,149 @@
             </div>
         </div>
     </div>
+
+    <script th:inline="javascript">
+        document.addEventListener('DOMContentLoaded', function() {
+            const form = document.getElementById('transferForm');
+            const fromAccount = document.getElementById('fromAccountNumber');
+            const toAccount = document.getElementById('toAccountNumber');
+            const amountInput = document.getElementById('amount');
+            const balanceInfo = document.getElementById('balanceInfo');
+            const availableBalance = document.getElementById('availableBalance');
+            const transferSummary = document.getElementById('transferSummary');
+            const summaryAmount = document.getElementById('summaryAmount');
+            const summaryTo = document.getElementById('summaryTo');
+            const summaryRemaining = document.getElementById('summaryRemaining');
+            const submitBtn = document.getElementById('submitBtn');
+            const submitText = document.getElementById('submitText');
+            const submitSpinner = document.getElementById('submitSpinner');
+
+            let currentBalance = 0;
+
+            // Show balance when account is selected
+            fromAccount.addEventListener('change', function() {
+                const selectedOption = this.options[this.selectedIndex];
+                if (selectedOption.value) {
+                    currentBalance = parseFloat(selectedOption.getAttribute('data-balance')) || 0;
+                    availableBalance.textContent = '₹' + currentBalance.toFixed(2);
+                    balanceInfo.classList.remove('d-none');
+                    this.classList.remove('is-invalid');
+                    this.classList.add('is-valid');
+                    updateSummary();
+                } else {
+                    balanceInfo.classList.add('d-none');
+                    transferSummary.classList.add('d-none');
+                    this.classList.remove('is-valid');
+                }
+            });
+
+            // Validate destination account
+            toAccount.addEventListener('input', function() {
+                const value = this.value.replace(/\D/g, '');
+                this.value = value;
+
+                if (value.length >= 10 && value.length <= 16) {
+                    this.classList.remove('is-invalid');
+                    this.classList.add('is-valid');
+                    updateSummary();
+                } else if (value.length > 0) {
+                    this.classList.add('is-invalid');
+                    this.classList.remove('is-valid');
+                }
+            });
+
+            toAccount.addEventListener('blur', function() {
+                if (this.value && (this.value.length < 10 || this.value.length > 16)) {
+                    this.classList.add('is-invalid');
+                    this.classList.remove('is-valid');
+                }
+            });
+
+            // Validate amount
+            amountInput.addEventListener('input', function() {
+                const amount = parseFloat(this.value) || 0;
+                const amountError = document.getElementById('amountError');
+
+                if (amount <= 0) {
+                    amountError.textContent = 'Amount must be greater than ₹0.';
+                    this.classList.add('is-invalid');
+                    this.classList.remove('is-valid');
+                } else if (amount > 500000) {
+                    amountError.textContent = 'Amount cannot exceed ₹500,000.';
+                    this.classList.add('is-invalid');
+                    this.classList.remove('is-valid');
+                } else if (fromAccount.value && amount > currentBalance) {
+                    amountError.textContent = 'Amount exceeds available balance (₹' + currentBalance.toFixed(2) + ').';
+                    this.classList.add('is-invalid');
+                    this.classList.remove('is-valid');
+                } else if (amount > 0) {
+                    this.classList.remove('is-invalid');
+                    this.classList.add('is-valid');
+                }
+                updateSummary();
+            });
+
+            // Update transfer summary
+            function updateSummary() {
+                const amount = parseFloat(amountInput.value) || 0;
+                const toAccountValue = toAccount.value;
+
+                if (fromAccount.value && toAccountValue && amount > 0 && amount <= currentBalance) {
+                    summaryAmount.textContent = '₹' + amount.toFixed(2);
+                    summaryTo.textContent = toAccountValue;
+                    summaryRemaining.textContent = '₹' + (currentBalance - amount).toFixed(2);
+                    transferSummary.classList.remove('d-none');
+                } else {
+                    transferSummary.classList.add('d-none');
+                }
+            }
+
+            // Form validation on submit
+            form.addEventListener('submit', function(e) {
+                let isValid = true;
+
+                // Validate from account
+                if (!fromAccount.value) {
+                    fromAccount.classList.add('is-invalid');
+                    isValid = false;
+                }
+
+                // Validate to account
+                const toAccountValue = toAccount.value;
+                if (!toAccountValue || toAccountValue.length < 10 || toAccountValue.length > 16) {
+                    toAccount.classList.add('is-invalid');
+                    document.getElementById('toAccountError').textContent = 'Please enter a valid account number (10-16 digits).';
+                    isValid = false;
+                } else if (toAccountValue === fromAccount.value) {
+                    toAccount.classList.add('is-invalid');
+                    document.getElementById('toAccountError').textContent = 'Source and destination accounts cannot be the same.';
+                    isValid = false;
+                }
+
+                // Validate amount
+                const amount = parseFloat(amountInput.value) || 0;
+                if (amount <= 0 || amount > 500000 || amount > currentBalance) {
+                    amountInput.classList.add('is-invalid');
+                    isValid = false;
+                }
+
+                if (!isValid) {
+                    e.preventDefault();
+                    const firstError = document.querySelector('.is-invalid');
+                    if (firstError) {
+                        firstError.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        firstError.focus();
+                    }
+                    return;
+                }
+
+                // Show loading state
+                submitBtn.disabled = true;
+                submitText.innerHTML = '<i class="bi bi-hourglass-split me-1"></i> Processing...';
+                submitSpinner.classList.remove('d-none');
+            });
+        });
+    </script>
 </main>
 </body>
 </html>
