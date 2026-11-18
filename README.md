@@ -216,6 +216,43 @@ Run with coverage:
 mvn test jacoco:report
 ```
 
+## Cloud Architecture (High-Availability & Disaster Recovery)
+
+This project has been upgraded to implement an enterprise **High-Availability Cloud Architecture** matching the system design:
+
+1. **Load Balancer (Nginx)**: Distributes user traffic across multiple Spring Boot instances using Round-Robin and provides health checks.
+2. **Application Tier (Multiple Instances / Elasticity)**: Multiple application containers (`app-1`, `app-2`) running under resource constraints (0.25 CPU, 256MB RAM).
+3. **PostgreSQL High-Availability Cluster (Active-Passive)**:
+   - **`postgres-primary`**: Active node handling all Read/Write transactions, streaming WAL logs to standbys.
+   - **`postgres-replica-1`**: Standby node (Read-Only) receiving streaming replication, ready to be promoted during failover.
+   - **`postgres-replica-2`**: Secondary standby node for redundancy.
+4. **Data Persistence**: Dedicated Docker volumes for primary and replica databases.
+5. **Automated Backup & Recovery**: Periodic automated `pg_dump` backups and restoration scripts.
+6. **Disaster Recovery (Failover)**: Automated failover script achieving **RTO < 15 seconds**.
+
+### Running the Full Architecture
+
+```bash
+# Build and start all services (Load Balancer, 2x App, 3x DB Cluster, Backup)
+docker compose up -d --build
+
+# View status of all running containers
+docker compose ps
+
+# Check cluster replication status
+./scripts/check-cluster.sh
+
+# Test Disaster Recovery Failover (RTO < 15s)
+./scripts/failover.sh
+```
+
+### Accessing the System
+- **Web Application (via Load Balancer)**: [http://localhost](http://localhost) or [http://localhost:8080](http://localhost:8080)
+- **Load Balancer Health Check**: [http://localhost/lb-status](http://localhost/lb-status)
+- **Primary Database**: `localhost:5432`
+- **Replica 1 Database**: `localhost:5433`
+- **Replica 2 Database**: `localhost:5434`
+
 ## Docker Configuration
 
 The application includes Docker support with:

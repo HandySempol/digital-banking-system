@@ -88,3 +88,7 @@ lombok.config
 
 # Qodo
 .qodo/
+
+# Load testing results and CSV data
+*.csv
+

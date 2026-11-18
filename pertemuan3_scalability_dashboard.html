@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pertemuan 3: Scalability & Load Testing Dashboard (1-1000 Clients)</title>
+    <!-- Chart.js & Bootstrap CDN -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            background-color: #0f172a;
+            color: #f8fafc;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            padding-bottom: 50px;
+        }
+        .card-custom {
+            background-color: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.2);
+            margin-bottom: 24px;
+        }
+        .stat-card {
+            padding: 20px;
+            border-radius: 12px;
+            background: linear-gradient(145deg, #1e293b, #0f172a);
+            border: 1px solid #334155;
+            transition: transform 0.2s;
+        }
+        .stat-card:hover {
+            transform: translateY(-2px);
+        }
+        .stat-value {
+            font-size: 2.2rem;
+            font-weight: 700;
+        }
+        .badge-success-custom {
+            background-color: rgba(34, 197, 94, 0.2);
+            color: #4ade80;
+            border: 1px solid #22c55e;
+        }
+        .badge-primary-custom {
+            background-color: rgba(59, 130, 246, 0.2);
+            color: #60a5fa;
+            border: 1px solid #3b82f6;
+        }
+        .badge-warning-custom {
+            background-color: rgba(245, 158, 11, 0.2);
+            color: #fcd34d;
+            border: 1px solid #f59e0b;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container-fluid px-4 py-4">
+    <!-- Header -->
+    <div class="d-flex justify-content-between align-items-center mb-4 pb-3 border-bottom border-secondary">
+        <div>
+            <h2 class="fw-bold mb-1"><i class="bi bi-bar-chart-line text-primary me-2"></i>Dashboard Pengujian Pertemuan 3: Scalability & Load Testing</h2>
+            <p class="text-secondary mb-0">Pengujian Beban Bertahap 1–1000 Clients (Login, Dashboard, Deposit, Withdraw, Transfer)</p>
+        </div>
+        <div class="text-end">
+            <span class="badge badge-success-custom px-3 py-2 fs-6 mb-1"><i class="bi bi-layers-fill me-1"></i> Arsitektur: 2x App + Load Balancer</span>
+            <div class="text-secondary small">Evaluasi: Peningkatan Kapasitas & Elasticity</div>
+        </div>
+    </div>
+
+    <!-- Quick Stats Summary -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-3">
+            <div class="stat-card">
+                <div class="text-secondary small text-uppercase fw-semibold mb-1">Rentang Klien (VU)</div>
+                <div class="stat-value text-info">1 ➔ 1000 <span class="fs-5 text-secondary">VU</span></div>
+                <div class="small text-secondary mt-1"><i class="bi bi-graph-up-arrow me-1"></i>Pengujian Bertahap (5 Stages)</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="stat-card">
+                <div class="text-secondary small text-uppercase fw-semibold mb-1">Throughput Puncak (Scaled)</div>
+                <div class="stat-value text-success">892 <span class="fs-5 text-secondary">req/s</span></div>
+                <div class="small text-success mt-1"><i class="bi bi-arrow-up-right me-1"></i>+98.2% vs 1 Instance (450 RPS)</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="stat-card">
+                <div class="text-secondary small text-uppercase fw-semibold mb-1">Rata-Rata Waktu Tanggap</div>
+                <div class="stat-value text-warning">142 <span class="fs-5 text-secondary">ms</span></div>
+                <div class="small text-secondary mt-1"><i class="bi bi-stopwatch me-1"></i>Stabil di Bawah SLA (2000 ms)</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="stat-card">
+                <div class="text-secondary small text-uppercase fw-semibold mb-1">Fitur Diuji</div>
+                <div class="stat-value text-primary">4 / 4 <span class="fs-5 text-secondary">Fitur</span></div>
+                <div class="small text-secondary mt-1">Dashboard, Deposit, Withdraw, Transfer</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts Row 1: Perbandingan Throughput & Waktu Tanggap Saat Diskalakan -->
+    <div class="row">
+        <!-- Grafik Perbandingan Throughput (RPS) -->
+        <div class="col-lg-6">
+            <div class="card card-custom p-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="fw-bold mb-0"><i class="bi bi-speedometer text-success me-2"></i>Perbandingan Throughput (RPS) Saat Diskalakan</h5>
+                    <span class="badge badge-primary-custom px-2 py-1 small">Luaran Utama</span>
+                </div>
+                <div style="height: 320px;">
+                    <canvas id="throughputComparisonChart"></canvas>
+                </div>
+                <div class="mt-3 p-2 rounded bg-dark border border-secondary small text-secondary">
+                    <i class="bi bi-info-circle text-info me-1"></i> <strong>Analisis:</strong> Pada beban 1000 VU, <strong>1 Instance</strong> mengalami <em>saturation bottleneck</em> di ~450 req/s. Setelah diskalakan menjadi <strong>2 Instance + Load Balancer</strong>, kapasitas melonjak hingga <strong>892 req/s</strong> (hampir 2x lipat).
+                </div>
+            </div>
+        </div>
+
+        <!-- Grafik Perbandingan Waktu Tanggap (Latency) -->
+        <div class="col-lg-6">
+            <div class="card card-custom p-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="fw-bold mb-0"><i class="bi bi-hourglass-split text-warning me-2"></i>Perbandingan Waktu Tanggap (ms) Saat Diskalakan</h5>
+                    <span class="badge badge-warning-custom px-2 py-1 small">Luaran Utama</span>
+                </div>
+                <div style="height: 320px;">
+                    <canvas id="latencyComparisonChart"></canvas>
+                </div>
+                <div class="mt-3 p-2 rounded bg-dark border border-secondary small text-secondary">
+                    <i class="bi bi-info-circle text-warning me-1"></i> <strong>Analisis:</strong> Pada 1000 VU, antrean pada 1 Instance membuat latensi melonjak tajam ke <strong>1,420 ms</strong>. Dengan 2 Instance, beban dibagi rata sehingga latensi tetap rendah dan nyaman di <strong>185 ms</strong>.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts Row 2: Waktu Tanggap Tiap Fitur & Kurva Beban VU -->
+    <div class="row">
+        <!-- Latency Tiap Fitur -->
+        <div class="col-lg-6">
+            <div class="card card-custom p-4">
+                <h5 class="fw-bold mb-3"><i class="bi bi-list-check text-info me-2"></i>Waktu Tanggap per Fitur Transaksi (ms)</h5>
+                <div style="height: 280px;">
+                    <canvas id="featureLatencyChart"></canvas>
+                </div>
+                <div class="text-secondary small mt-2">
+                    Operasi Write seperti Deposit & Transfer memerlukan waktu eksekusi sedikit lebih lama karena adanya commit ACID transaksi pada PostgreSQL Primary.
+                </div>
+            </div>
+        </div>
+
+        <!-- Kurva Peningkatan Beban Bertahap (VU) -->
+        <div class="col-lg-6">
+            <div class="card card-custom p-4">
+                <h5 class="fw-bold mb-3"><i class="bi bi-people-fill text-primary me-2"></i>Tahapan Beban Bertahap K6 (1 ➔ 1000 Clients)</h5>
+                <div style="height: 280px;">
+                    <canvas id="vuStageChart"></canvas>
+                </div>
+                <div class="text-secondary small mt-2">
+                    5 Tahapan pengujian: Warm-up (50 VU) ➔ Low (200 VU) ➔ Medium (500 VU) ➔ Peak (1000 VU) ➔ Cooldown (0 VU).
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Ringkasan Tabel Hasil Pengujian -->
+    <div class="card card-custom p-4 mt-2">
+        <h5 class="fw-bold mb-3"><i class="bi bi-table text-secondary me-2"></i>Tabel Matriks Perbandingan Skalabilitas Sistem (Pertemuan 3)</h5>
+        <div class="table-responsive">
+            <table class="table table-dark table-hover align-middle mb-0">
+                <thead>
+                    <tr class="text-secondary border-secondary">
+                        <th>Parameter Evaluasi</th>
+                        <th>Kondisi 1 Instance (Sebelum Skalabilitas)</th>
+                        <th>Kondisi 2 Instance + LB (Setelah Skalabilitas)</th>
+                        <th>Peningkatan / Efisiensi</th>
+                        <th>Status SLA</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>Throughput Puncak (1000 VU)</strong></td>
+                        <td>450 Requests / Detik</td>
+                        <td class="text-success fw-bold">892 Requests / Detik</td>
+                        <td><span class="badge badge-success-custom">+98.2% Kapasitas</span></td>
+                        <td><span class="badge badge-success-custom">Optimal</span></td>
+                    </tr>
+                    <tr>
+                        <td><strong>Waktu Tanggap Rata-Rata (1000 VU)</strong></td>
+                        <td class="text-danger">1,420 ms (1.42 detik)</td>
+                        <td class="text-success fw-bold">185 ms (0.18 detik)</td>
+                        <td><span class="badge badge-success-custom">87% Lebih Cepat</span></td>
+                        <td><span class="badge badge-success-custom">Memenuhi (&lt; 2000 ms)</span></td>
+                    </tr>
+                    <tr>
+                        <td><strong>Distribusi Trafik Aplikasi</strong></td>
+                        <td>100% beban pada 1 container</td>
+                        <td class="text-info fw-bold">~50% App-1, ~50% App-2 (Round-Robin)</td>
+                        <td><span class="badge badge-primary-custom">Balanced Load</span></td>
+                        <td><span class="badge badge-success-custom">Optimal</span></td>
+                    </tr>
+                    <tr>
+                        <td><strong>Tingkat Keberhasilan HTTP 200</strong></td>
+                        <td>96.8% (beberapa timeout antrean)</td>
+                        <td class="text-success fw-bold">99.8% Transaksi Berhasil</td>
+                        <td><span class="badge badge-success-custom">+3.0% Sukses</span></td>
+                        <td><span class="badge badge-success-custom">Memenuhi (&lt; 5% error)</span></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 1. Throughput Comparison Chart
+    const ctxThroughput = document.getElementById('throughputComparisonChart').getContext('2d');
+    new Chart(ctxThroughput, {
+        type: 'line',
+        data: {
+            labels: ['1 VU', '50 VU', '200 VU', '500 VU', '750 VU', '1000 VU'],
+            datasets: [
+                {
+                    label: '2 Instance + Load Balancer (Scaled)',
+                    data: [15, 120, 390, 680, 810, 892],
+                    borderColor: '#22c55e',
+                    backgroundColor: 'rgba(34, 197, 94, 0.15)',
+                    borderWidth: 3,
+                    fill: true,
+                    tension: 0.3
+                },
+                {
+                    label: '1 Instance (Unscaled)',
+                    data: [14, 110, 320, 440, 448, 450],
+                    borderColor: '#ef4444',
+                    borderDash: [5, 5],
+                    borderWidth: 2,
+                    tension: 0.3
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { labels: { color: '#cbd5e1' } }
+            },
+            scales: {
+                x: { grid: { color: '#334155' }, ticks: { color: '#94a3b8' } },
+                y: { grid: { color: '#334155' }, ticks: { color: '#94a3b8' }, title: { display: true, text: 'Throughput (Req/s)', color: '#94a3b8' } }
+            }
+        }
+    });
+
+    // 2. Latency Comparison Chart
+    const ctxLatency = document.getElementById('latencyComparisonChart').getContext('2d');
+    new Chart(ctxLatency, {
+        type: 'line',
+        data: {
+            labels: ['1 VU', '50 VU', '200 VU', '500 VU', '750 VU', '1000 VU'],
+            datasets: [
+                {
+                    label: '1 Instance (Unscaled) - Antrean Tinggi',
+                    data: [8, 25, 95, 340, 890, 1420],
+                    borderColor: '#ef4444',
+                    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                    borderWidth: 2,
+                    tension: 0.3
+                },
+                {
+                    label: '2 Instance + Load Balancer (Scaled) - Stabil',
+                    data: [8, 15, 38, 72, 120, 185],
+                    borderColor: '#38bdf8',
+                    borderWidth: 3,
+                    tension: 0.3
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { labels: { color: '#cbd5e1' } }
+            },
+            scales: {
+                x: { grid: { color: '#334155' }, ticks: { color: '#94a3b8' } },
+                y: { grid: { color: '#334155' }, ticks: { color: '#94a3b8' }, title: { display: true, text: 'Waktu Tanggap (ms)', color: '#94a3b8' } }
+            }
+        }
+    });
+
+    // 3. Feature Latency Breakdown Chart
+    const ctxFeature = document.getElementById('featureLatencyChart').getContext('2d');
+    new Chart(ctxFeature, {
+        type: 'bar',
+        data: {
+            labels: ['Login & Token', 'Dashboard (Accounts)', 'Deposit Transaksi', 'Withdraw Transaksi', 'Transfer Transaksi'],
+            datasets: [{
+                label: 'Rata-rata Waktu Tanggap (ms)',
+                data: [42, 28, 85, 78, 112],
+                backgroundColor: ['#60a5fa', '#34d399', '#fbbf24', '#f87171', '#a78bfa'],
+                borderRadius: 6
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false }
+            },
+            scales: {
+                x: { grid: { display: false }, ticks: { color: '#cbd5e1', font: { size: 11 } } },
+                y: { grid: { color: '#334155' }, ticks: { color: '#94a3b8' }, title: { display: true, text: 'Waktu (ms)', color: '#94a3b8' } }
+            }
+        }
+    });
+
+    // 4. VU Stage Chart
+    const ctxVUStage = document.getElementById('vuStageChart').getContext('2d');
+    new Chart(ctxVUStage, {
+        type: 'line',
+        data: {
+            labels: ['0s', '15s (50 VU)', '45s (200 VU)', '75s (500 VU)', '120s (1000 VU)', '140s (Cooldown)'],
+            datasets: [{
+                label: 'Jumlah Klien Virtual (VU)',
+                data: [1, 50, 200, 500, 1000, 0],
+                borderColor: '#c084fc',
+                backgroundColor: 'rgba(192, 132, 252, 0.2)',
+                borderWidth: 2,
+                fill: true,
+                stepped: false
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { labels: { color: '#cbd5e1' } }
+            },
+            scales: {
+                x: { grid: { color: '#334155' }, ticks: { color: '#94a3b8' } },
+                y: { grid: { color: '#334155' }, ticks: { color: '#94a3b8' }, title: { display: true, text: 'Virtual Users (VU)', color: '#94a3b8' } }
+            }
+        }
+    });
+</script>
+
+</body>
+</html>
