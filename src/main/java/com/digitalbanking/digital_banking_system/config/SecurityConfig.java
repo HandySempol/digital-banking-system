@@ -2,6 +2,7 @@ package com.digitalbanking.digital_banking_system.config;
 
 import com.digitalbanking.digital_banking_system.security.JwtAuthenticationEntryPoint;
 import com.digitalbanking.digital_banking_system.security.JwtAuthenticationFilter;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -28,13 +29,16 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthFilter;
     private final JwtAuthenticationEntryPoint jwtAuthEntryPoint;
     private final UserDetailsService userDetailsService;
+    private final InstanceRoleAndShardFilter instanceRoleAndShardFilter;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthFilter,
                           JwtAuthenticationEntryPoint jwtAuthEntryPoint,
-                          UserDetailsService userDetailsService) {
+                          UserDetailsService userDetailsService,
+                          InstanceRoleAndShardFilter instanceRoleAndShardFilter) {
         this.jwtAuthFilter = jwtAuthFilter;
         this.jwtAuthEntryPoint = jwtAuthEntryPoint;
         this.userDetailsService = userDetailsService;
+        this.instanceRoleAndShardFilter = instanceRoleAndShardFilter;
     }
 
     @Bean
@@ -47,6 +51,10 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/api/v1/auth/**",
+                                "/healthz",
+                                "/actuator/health",
+                                "/actuator/health/**",
+                                "/actuator/info",
                                 "/h2-console/**",
                                 "/",
                                 "/login",
@@ -67,6 +75,8 @@ public class SecurityConfig {
                 )
                 .logout(logout -> logout
                         .logoutSuccessUrl("/login?logout=true")
+                        .invalidateHttpSession(true)
+                        .deleteCookies("SESSION", "JSESSIONID")
                         .permitAll()
                 )
                 .sessionManagement(session -> session
@@ -79,9 +89,18 @@ public class SecurityConfig {
                         )
                 )
                 .authenticationProvider(authenticationProvider())
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(instanceRoleAndShardFilter, JwtAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    @Bean
+    public FilterRegistrationBean<InstanceRoleAndShardFilter> disableDuplicateRoleFilterRegistration(
+            InstanceRoleAndShardFilter filter) {
+        FilterRegistrationBean<InstanceRoleAndShardFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean

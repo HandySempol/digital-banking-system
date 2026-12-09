@@ -33,7 +33,22 @@ public class JwtService {
     }
 
     public String generateToken(UserDetails userDetails) {
-        return generateToken(new HashMap<>(), userDetails);
+        Map<String, Object> claims = new HashMap<>();
+        if (userDetails instanceof com.digitalbanking.digital_banking_system.entity.User user && user.getId() != null) {
+            claims.put("uid", user.getId());
+            claims.put("shard", com.digitalbanking.digital_banking_system.sharding.ShardResolver.shardForUserId(user.getId()));
+        }
+        return generateToken(claims, userDetails);
+    }
+
+    public Long extractUserId(String token) {
+        return extractClaim(token, claims -> {
+            Object uid = claims.get("uid");
+            if (uid instanceof Number number) {
+                return number.longValue();
+            }
+            return null;
+        });
     }
 
     public String generateToken(Map<String, Object> extraClaims, UserDetails userDetails) {
@@ -41,7 +56,12 @@ public class JwtService {
     }
 
     public String generateRefreshToken(UserDetails userDetails) {
-        return buildToken(new HashMap<>(), userDetails, jwtExpiration * 7);
+        Map<String, Object> claims = new HashMap<>();
+        if (userDetails instanceof com.digitalbanking.digital_banking_system.entity.User user && user.getId() != null) {
+            claims.put("uid", user.getId());
+            claims.put("shard", com.digitalbanking.digital_banking_system.sharding.ShardResolver.shardForUserId(user.getId()));
+        }
+        return buildToken(claims, userDetails, jwtExpiration * 7);
     }
 
     private String buildToken(Map<String, Object> extraClaims, UserDetails userDetails, long expiration) {

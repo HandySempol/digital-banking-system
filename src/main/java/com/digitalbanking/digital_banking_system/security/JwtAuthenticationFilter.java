@@ -45,9 +45,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         jwt = authHeader.substring(7);
 
         try {
+            Long tokenUserId = jwtService.extractUserId(jwt);
+            if (tokenUserId != null) {
+                com.digitalbanking.digital_banking_system.sharding.ShardContextHolder.setCurrentUserId(tokenUserId);
+            }
             userEmail = jwtService.extractUsername(jwt);
 
-            if (userEmail != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+            if (userEmail != null) {
                 UserDetails userDetails = this.userDetailsService.loadUserByUsername(userEmail);
 
                 if (jwtService.isTokenValid(jwt, userDetails)) {

@@ -1,0 +1,668 @@
+# =====================================================================
+# PC 2 - BACKUP SERVER (PC Lab / Standby Environment)
+# Digital Banking System - High Availability + 5-Shard MySQL Standby
+#
+# Run on PC 2 with PC 1's LAN IP address:
+#   PC1_IP=192.168.x.x docker compose -f docker-compose.pc2.yml up -d --build
+# =====================================================================
+
+x-spring-pc2-env: &spring-pc2-env
+  SPRING_PROFILES_ACTIVE: docker
+  SPRING_DATASOURCE_URL: jdbc:mysql://pc2-proxysql:6033/digitalbank?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Jakarta&characterEncoding=UTF-8
+  SPRING_DATASOURCE_USERNAME: banking_user
+  SPRING_DATASOURCE_PASSWORD: banking_pass
+  SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+  REDIS_HOST: pc2-redis
+  REDIS_PORT: 6379
+  SPRING_SESSION_STORE_TYPE: redis
+  APP_SHARDING_ENABLED: "true"
+  APP_SHARDING_COUNT: "5"
+  DB_POOL_MAX_SIZE: "8"
+  DB_POOL_MIN_IDLE: "2"
+  JWT_SECRET: dockerSecretKeyForJWTTokenGenerationAndValidation2026PC1PC2
+  JAVA_TOOL_OPTIONS: "-XX:+UseSerialGC -Xms64m -Xmx144m -XX:MaxMetaspaceSize=168m -XX:ReservedCodeCacheSize=32m -Xss256k -XX:TieredStopAtLevel=1"
+
+x-mysql-common-env: &mysql-common-env
+  MYSQL_ROOT_PASSWORD: root_pass_2026
+  MYSQL_DATABASE: digitalbank
+
+x-mysql-healthcheck: &mysql-healthcheck
+  test: ["CMD", "mysql", "-h", "127.0.0.1", "-P", "3306", "-uroot", "-proot_pass_2026", "-e", "SELECT 1"]
+  interval: 5s
+  timeout: 5s
+  retries: 20
+  start_period: 20s
+
+services:
+  # ==========================================================
+  # 1. CDN SIMULATION (pc2-cdn : Nginx Cache - 0,25 vCPU · 128 MB)
+  # ==========================================================
+  pc2-cdn:
+    image: nginx:alpine
+    container_name: pc2-cdn
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8080:80"
+      - "8443:443"
+    volumes:
+      - ./docker/cdn/nginx.pc2.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/certs:/etc/nginx/certs:ro
+    depends_on:
+      - pc2-waf
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1/cdn-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  # ==========================================================
+  # 2. WEB APPLICATION FIREWALL (pc2-waf : Nginx + ModSecurity - 1 vCPU · 512 MB)
+  # ==========================================================
+  pc2-waf:
+    image: owasp/modsecurity-crs:nginx-alpine
+    container_name: pc2-waf
+    environment:
+      PORT: "8080"
+      BACKEND: "https://pc2-lb:443"
+      PROXY_SSL_VERIFY: "off"
+      PROXY_HOST_HEADER: "$$http_host"
+      NGINX_X_FORWARDED_PROTO: "$$http_x_forwarded_proto"
+      NGINX_X_FORWARDED_PORT: "$$http_x_forwarded_port"
+      NGINX_WORKER_PROCESSES: "2"
+      WORKER_CONNECTIONS: "4096"
+      MODSEC_RULE_ENGINE: "on"
+      MODSEC_REQ_BODY_ACCESS: "on"
+      MODSEC_RESP_BODY_ACCESS: "off"
+      BLOCKING_PARANOIA: "1"
+      ALLOWED_METHODS: "GET HEAD POST OPTIONS PUT DELETE PATCH"
+    depends_on:
+      - pc2-lb
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '1.00'
+          memory: 512M
+    restart: unless-stopped
+
+  # ==========================================================
+  # 3. LOAD BALANCER (pc2-lb : Nginx HTTPS + Health Check - 0,5 vCPU · 256 MB)
+  # ==========================================================
+  pc2-lb:
+    image: nginx:alpine
+    container_name: pc2-lb
+    volumes:
+      - ./docker/lb/nginx.pc2.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/lb/upstreams/apps.pc2.conf:/etc/nginx/upstreams/apps.conf
+      - ./docker/certs:/etc/nginx/certs:ro
+    depends_on:
+      pc2-auth1:
+        condition: service_healthy
+      pc2-auth2:
+        condition: service_healthy
+      pc2-app1:
+        condition: service_healthy
+      pc2-app2:
+        condition: service_healthy
+      pc2-app3:
+        condition: service_healthy
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1/lb-status"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  # ==========================================================
+  # 4. REDIS SESSION STORE (pc2-redis - 0,25 vCPU · 128 MB)
+  # ==========================================================
+  pc2-redis:
+    image: redis:7-alpine
+    container_name: pc2-redis
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # ==========================================================
+  # 5. LOGIN SERVER POOL (pc2-auth1 & pc2-auth2 - 0,5 vCPU · 384 MB)
+  # ==========================================================
+  pc2-auth1:
+    image: digital-banking-system:pc2
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: pc2-auth1
+    environment:
+      <<: *spring-pc2-env
+      APP_INSTANCE_NAME: pc2-auth1
+      APP_INSTANCE_ROLE: auth
+    depends_on:
+      pc2-redis:
+        condition: service_healthy
+      pc2-cluster-init:
+        condition: service_completed_successfully
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 384M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    restart: unless-stopped
+
+  pc2-auth2:
+    image: digital-banking-system:pc2
+    pull_policy: never
+    container_name: pc2-auth2
+    environment:
+      <<: *spring-pc2-env
+      APP_INSTANCE_NAME: pc2-auth2
+      APP_INSTANCE_ROLE: auth
+    depends_on:
+      pc2-redis:
+        condition: service_healthy
+      pc2-cluster-init:
+        condition: service_completed_successfully
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 384M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    restart: unless-stopped
+
+  # ==========================================================
+  # 6. APPLICATION TIER - AUTOSCALER 3-5 (0,75 vCPU · 384 MB each)
+  # ==========================================================
+  pc2-app1:
+    image: digital-banking-system:pc2
+    pull_policy: never
+    container_name: pc2-app1
+    environment:
+      <<: *spring-pc2-env
+      APP_INSTANCE_NAME: pc2-app1
+      APP_INSTANCE_ROLE: app
+    depends_on:
+      pc2-redis:
+        condition: service_healthy
+      pc2-cluster-init:
+        condition: service_completed_successfully
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 384M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    restart: unless-stopped
+
+  pc2-app2:
+    image: digital-banking-system:pc2
+    pull_policy: never
+    container_name: pc2-app2
+    environment:
+      <<: *spring-pc2-env
+      APP_INSTANCE_NAME: pc2-app2
+      APP_INSTANCE_ROLE: app
+    depends_on:
+      pc2-redis:
+        condition: service_healthy
+      pc2-cluster-init:
+        condition: service_completed_successfully
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 384M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    restart: unless-stopped
+
+  pc2-app3:
+    image: digital-banking-system:pc2
+    pull_policy: never
+    container_name: pc2-app3
+    environment:
+      <<: *spring-pc2-env
+      APP_INSTANCE_NAME: pc2-app3
+      APP_INSTANCE_ROLE: app
+    depends_on:
+      pc2-redis:
+        condition: service_healthy
+      pc2-cluster-init:
+        condition: service_completed_successfully
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 384M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    restart: unless-stopped
+
+  pc2-app4:
+    image: digital-banking-system:pc2
+    pull_policy: never
+    container_name: pc2-app4
+    profiles: ["scale"]
+    environment:
+      <<: *spring-pc2-env
+      APP_INSTANCE_NAME: pc2-app4
+      APP_INSTANCE_ROLE: app
+    depends_on:
+      pc2-redis:
+        condition: service_healthy
+      pc2-proxysql:
+        condition: service_healthy
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 384M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    restart: unless-stopped
+
+  pc2-app5:
+    image: digital-banking-system:pc2
+    pull_policy: never
+    container_name: pc2-app5
+    profiles: ["scale"]
+    environment:
+      <<: *spring-pc2-env
+      APP_INSTANCE_NAME: pc2-app5
+      APP_INSTANCE_ROLE: app
+    depends_on:
+      pc2-redis:
+        condition: service_healthy
+      pc2-proxysql:
+        condition: service_healthy
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 384M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    restart: unless-stopped
+
+  # ==========================================================
+  # 7. SHARD ROUTER (pc2-proxysql - 0,5 vCPU · 256 MB)
+  # ==========================================================
+  pc2-proxysql:
+    image: proxysql/proxysql:2.7.1
+    container_name: pc2-proxysql
+    volumes:
+      - ./docker/proxysql/proxysql.pc2.cnf:/etc/proxysql.cnf:ro
+      - pc2-proxysql-data:/var/lib/proxysql
+    depends_on:
+      pc2-s1-primary:
+        condition: service_healthy
+      pc2-s2-primary:
+        condition: service_healthy
+      pc2-s3-primary:
+        condition: service_healthy
+      pc2-s4-primary:
+        condition: service_healthy
+      pc2-s5-primary:
+        condition: service_healthy
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-P", "6032", "-uadmin", "-padmin"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ==========================================================
+  # 8. STANDBY DATABASE LAYER - 5 SHARDS (Salinan dari PC 1)
+  # ==========================================================
+
+  # --- SHARD 1 (salinan) ---
+  pc2-s1-primary:
+    image: mysql:8.0
+    container_name: pc2-s1-primary
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=201"]
+    volumes:
+      - pc2-s1-primary-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  pc2-s1-replica:
+    image: mysql:8.0
+    container_name: pc2-s1-replica
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=211"]
+    volumes:
+      - pc2-s1-replica-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+    depends_on:
+      pc2-s1-primary:
+        condition: service_healthy
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  # --- SHARD 2 (salinan) ---
+  pc2-s2-primary:
+    image: mysql:8.0
+    container_name: pc2-s2-primary
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=202"]
+    volumes:
+      - pc2-s2-primary-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  pc2-s2-replica:
+    image: mysql:8.0
+    container_name: pc2-s2-replica
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=212"]
+    volumes:
+      - pc2-s2-replica-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+    depends_on:
+      pc2-s2-primary:
+        condition: service_healthy
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  # --- SHARD 3 (salinan) ---
+  pc2-s3-primary:
+    image: mysql:8.0
+    container_name: pc2-s3-primary
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=203"]
+    volumes:
+      - pc2-s3-primary-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  pc2-s3-replica:
+    image: mysql:8.0
+    container_name: pc2-s3-replica
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=213"]
+    volumes:
+      - pc2-s3-replica-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+    depends_on:
+      pc2-s3-primary:
+        condition: service_healthy
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  # --- SHARD 4 (salinan) ---
+  pc2-s4-primary:
+    image: mysql:8.0
+    container_name: pc2-s4-primary
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=204"]
+    volumes:
+      - pc2-s4-primary-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  pc2-s4-replica:
+    image: mysql:8.0
+    container_name: pc2-s4-replica
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=214"]
+    volumes:
+      - pc2-s4-replica-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+    depends_on:
+      pc2-s4-primary:
+        condition: service_healthy
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  # --- SHARD 5 (salinan) ---
+  pc2-s5-primary:
+    image: mysql:8.0
+    container_name: pc2-s5-primary
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=205"]
+    volumes:
+      - pc2-s5-primary-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  pc2-s5-replica:
+    image: mysql:8.0
+    container_name: pc2-s5-replica
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=215"]
+    volumes:
+      - pc2-s5-replica-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+    depends_on:
+      pc2-s5-primary:
+        condition: service_healthy
+    networks:
+      - pc2-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  # ==========================================================
+  # 9. ONE-SHOT INTER-PC REPLICATION & PROXYSQL BOOTSTRAPPER
+  # ==========================================================
+  pc2-cluster-init:
+    image: mysql:8.0
+    container_name: pc2-cluster-init
+    environment:
+      PC1_IP: "${PC1_IP:-}"
+    volumes:
+      - ./docker/mysql/init-pc2-replication.sh:/init-pc2-replication.sh:ro
+    entrypoint: ["/bin/bash", "/init-pc2-replication.sh"]
+    depends_on:
+      pc2-proxysql:
+        condition: service_healthy
+      pc2-s1-replica:
+        condition: service_healthy
+      pc2-s2-replica:
+        condition: service_healthy
+      pc2-s3-replica:
+        condition: service_healthy
+      pc2-s4-replica:
+        condition: service_healthy
+      pc2-s5-replica:
+        condition: service_healthy
+    networks:
+      - pc2-network
+    restart: "no"
+
+volumes:
+  pc2-s1-primary-data:
+    name: s1-primary-data
+  pc2-s1-replica-data:
+    name: s1-replica-data
+  pc2-s2-primary-data:
+    name: s2-primary-data
+  pc2-s2-replica-data:
+    name: s2-replica-data
+  pc2-s3-primary-data:
+    name: s3-primary-data
+  pc2-s3-replica-data:
+    name: s3-replica-data
+  pc2-s4-primary-data:
+    name: s4-primary-data
+  pc2-s4-replica-data:
+    name: s4-replica-data
+  pc2-s5-primary-data:
+    name: s5-primary-data
+  pc2-s5-replica-data:
+    name: s5-replica-data
+  pc2-proxysql-data:
+    name: pc2-proxysql-data
+
+networks:
+  pc2-network:
+    name: pc2-banking-network
+    driver: bridge

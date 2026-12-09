@@ -1,0 +1,31 @@
+[mysqld]
+# ==========================================================
+# Memory Tuning for 256 MB Container Limit (10 MySQL nodes on PC 1)
+# ==========================================================
+performance_schema = OFF
+innodb_buffer_pool_size = 48M
+innodb_log_buffer_size = 4M
+innodb_redo_log_capacity = 32M
+innodb_flush_log_at_trx_commit = 2
+max_connections = 64
+thread_cache_size = 8
+table_open_cache = 256
+table_definition_cache = 400
+host_cache_size = 0
+skip-name-resolve
+mysqlx = OFF
+
+character-set-server = utf8mb4
+collation-server = utf8mb4_unicode_ci
+default-time-zone = '+07:00'
+
+# ==========================================================
+# GTID Binlog Replication (Intra-Shard Primary->Replica & Inter-PC PC1->PC2)
+# ==========================================================
+log_bin = mysql-bin
+binlog_format = ROW
+binlog_expire_logs_seconds = 86400
+gtid_mode = ON
+enforce_gtid_consistency = ON
+log_replica_updates = ON
+relay_log_recovery = ON

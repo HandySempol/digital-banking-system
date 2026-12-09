@@ -1,207 +1,682 @@
+# =====================================================================
+# PC 1 - SERVER UTAMA (Laptop Pribadi)
+# Digital Banking System - High Availability + 5-Shard MySQL Architecture
+# =====================================================================
+
+x-spring-common-env: &spring-common-env
+  SPRING_PROFILES_ACTIVE: docker
+  SPRING_DATASOURCE_URL: jdbc:mysql://pc1-proxysql:6033/digitalbank?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Jakarta&characterEncoding=UTF-8
+  SPRING_DATASOURCE_USERNAME: banking_user
+  SPRING_DATASOURCE_PASSWORD: banking_pass
+  SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+  REDIS_HOST: pc1-redis
+  REDIS_PORT: 6379
+  SPRING_SESSION_STORE_TYPE: redis
+  APP_SHARDING_ENABLED: "true"
+  APP_SHARD_COUNT: "5"
+  DB_POOL_MAX_SIZE: "8"
+  DB_POOL_MIN_IDLE: "2"
+  JWT_SECRET: dockerSecretKeyForJWTTokenGenerationAndValidation2026PC1PC2
+  JAVA_TOOL_OPTIONS: "-XX:+UseSerialGC -Xms64m -Xmx144m -XX:MaxMetaspaceSize=168m -XX:ReservedCodeCacheSize=32m -Xss256k -XX:TieredStopAtLevel=1"
+
+x-mysql-common-env: &mysql-common-env
+  MYSQL_ROOT_PASSWORD: root_pass_2026
+  MYSQL_DATABASE: digitalbank
+
+x-mysql-healthcheck: &mysql-healthcheck
+  test: ["CMD", "mysql", "-h", "127.0.0.1", "-P", "3306", "-uroot", "-proot_pass_2026", "-e", "SELECT 1"]
+  interval: 5s
+  timeout: 5s
+  retries: 20
+  start_period: 20s
+
 services:
   # ==========================================================
-  # 1. LOAD BALANCER (Nginx)
-  #    Membagi trafik ke beberapa instance aplikasi (Round-Robin)
-  #    dan melakukan health check.
+  # 1. CDN SIMULATION (pc1-cdn : Nginx Cache - 0,25 vCPU · 128 MB)
   # ==========================================================
-  load-balancer:
+  pc1-cdn:
     image: nginx:alpine
-    container_name: digital-banking-lb
+    container_name: pc1-cdn
     ports:
       - "80:80"
+      - "443:443"
       - "8080:80"
+      - "8443:443"
     volumes:
-      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/cdn/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/certs:/etc/nginx/certs:ro
     depends_on:
-      - app-1
-      - app-2
+      - pc1-waf
     networks:
-      - banking-network
-    restart: unless-stopped
-
-  # ==========================================================
-  # 2. APPLICATION TIER (AutoScaling / Elasticity)
-  #    Multiple Spring Boot Instances di balik Load Balancer
-  # ==========================================================
-  app-1:
-    build: .
-    platform: linux/arm64
-    container_name: digital-banking-app-1
-    environment:
-      - SPRING_PROFILES_ACTIVE=docker
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres-primary:5432,postgres-replica-1:5432,postgres-replica-2:5432/digitalbank?targetServerType=primary
-      - SPRING_DATASOURCE_USERNAME=postgres
-      - SPRING_DATASOURCE_PASSWORD=1234
-      - SPRING_JPA_HIBERNATE_DDL_AUTO=update
-      - SPRING_JPA_PROPERTIES_HIBERNATE_DIALECT=org.hibernate.dialect.PostgreSQLDialect
-      - JWT_SECRET=dockerSecretKeyForJWTTokenGenerationAndValidation2025
-      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xmx320m -Xms128m -XX:TieredStopAtLevel=1
-    depends_on:
-      postgres-primary:
-        condition: service_healthy
-    networks:
-      - banking-network
-    deploy:
-      resources:
-        limits:
-          cpus: '0.50'
-          memory: 512M
-    healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/login"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-    restart: unless-stopped
-
-  app-2:
-    build: .
-    platform: linux/arm64
-    container_name: digital-banking-app-2
-    environment:
-      - SPRING_PROFILES_ACTIVE=docker
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres-primary:5432,postgres-replica-1:5432,postgres-replica-2:5432/digitalbank?targetServerType=primary
-      - SPRING_DATASOURCE_USERNAME=postgres
-      - SPRING_DATASOURCE_PASSWORD=1234
-      - SPRING_JPA_HIBERNATE_DDL_AUTO=update
-      - SPRING_JPA_PROPERTIES_HIBERNATE_DIALECT=org.hibernate.dialect.PostgreSQLDialect
-      - JWT_SECRET=dockerSecretKeyForJWTTokenGenerationAndValidation2025
-      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xmx320m -Xms128m -XX:TieredStopAtLevel=1
-    depends_on:
-      postgres-primary:
-        condition: service_healthy
-    networks:
-      - banking-network
-    deploy:
-      resources:
-        limits:
-          cpus: '0.50'
-          memory: 512M
-    healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/login"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-    restart: unless-stopped
-
-  # ==========================================================
-  # 3. POSTGRESQL CLUSTER (High Availability / Streaming Rep.)
-  # ==========================================================
-
-  # Node Aktif (Read/Write)
-  postgres-primary:
-    image: postgres:15-alpine
-    container_name: digital-banking-db-primary
-    environment:
-      - POSTGRES_DB=digitalbank
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=1234
-    command: postgres -c wal_level=replica -c max_wal_senders=10 -c max_replication_slots=10 -c hot_standby=on
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres-primary-data:/var/lib/postgresql/data
-      - ./docker/postgres/init-primary.sh:/docker-entrypoint-initdb.d/01-init-primary.sh:ro
-    networks:
-      - banking-network
+      - pc1-network
     deploy:
       resources:
         limits:
           cpus: '0.25'
+          memory: 128M
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1/cdn-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  # ==========================================================
+  # 2. WEB APPLICATION FIREWALL (pc1-waf : Nginx + ModSecurity - 1 vCPU · 512 MB)
+  # ==========================================================
+  pc1-waf:
+    image: owasp/modsecurity-crs:nginx-alpine
+    container_name: pc1-waf
+    environment:
+      PORT: "8080"
+      BACKEND: "https://pc1-lb:443"
+      PROXY_SSL_VERIFY: "off"
+      PROXY_HOST_HEADER: "$$http_host"
+      NGINX_X_FORWARDED_PROTO: "$$http_x_forwarded_proto"
+      NGINX_X_FORWARDED_PORT: "$$http_x_forwarded_port"
+      NGINX_WORKER_PROCESSES: "2"
+      WORKER_CONNECTIONS: "4096"
+      MODSEC_RULE_ENGINE: "on"
+      MODSEC_REQ_BODY_ACCESS: "on"
+      MODSEC_RESP_BODY_ACCESS: "off"
+      BLOCKING_PARANOIA: "1"
+      ALLOWED_METHODS: "GET HEAD POST OPTIONS PUT DELETE PATCH"
+    depends_on:
+      - pc1-lb
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '1.00'
+          memory: 512M
+    restart: unless-stopped
+
+  # ==========================================================
+  # 3. LOAD BALANCER (pc1-lb : Nginx HTTPS + Health Check - 0,5 vCPU · 256 MB)
+  # ==========================================================
+  pc1-lb:
+    image: nginx:alpine
+    container_name: pc1-lb
+    volumes:
+      - ./docker/lb/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/lb/upstreams:/etc/nginx/upstreams
+      - ./docker/certs:/etc/nginx/certs:ro
+    depends_on:
+      pc1-auth1:
+        condition: service_healthy
+      pc1-auth2:
+        condition: service_healthy
+      pc1-app1:
+        condition: service_healthy
+      pc1-app2:
+        condition: service_healthy
+      pc1-app3:
+        condition: service_healthy
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
           memory: 256M
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 5s
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1/lb-status"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  # ==========================================================
+  # 4. REDIS SESSION STORE (pc1-redis - 0,25 vCPU · 128 MB)
+  # ==========================================================
+  pc1-redis:
+    image: redis:7-alpine
+    container_name: pc1-redis
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
       timeout: 3s
       retries: 5
     restart: unless-stopped
 
-  # Node Standby (Read-Only) - Replica 1
-  postgres-replica-1:
-    image: postgres:15-alpine
-    container_name: digital-banking-db-replica-1
+  # ==========================================================
+  # 5. LOGIN SERVER POOL (pc1-auth1 & pc1-auth2 - 0,5 vCPU · 384 MB)
+  # ==========================================================
+  pc1-auth1:
+    image: digital-banking-system:pc1
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: pc1-auth1
     environment:
-      - PGDATA=/var/lib/postgresql/data
-    entrypoint: ["/bin/bash", "/entrypoint-replica.sh"]
-    ports:
-      - "5433:5432"
-    volumes:
-      - postgres-replica1-data:/var/lib/postgresql/data
-      - ./docker/postgres/entrypoint-replica.sh:/entrypoint-replica.sh:ro
+      <<: *spring-common-env
+      APP_INSTANCE_NAME: pc1-auth1
+      APP_INSTANCE_ROLE: auth
     depends_on:
-      postgres-primary:
+      pc1-redis:
         condition: service_healthy
+      pc1-cluster-init:
+        condition: service_completed_successfully
     networks:
-      - banking-network
+      - pc1-network
     deploy:
       resources:
         limits:
-          cpus: '0.25'
-          memory: 256M
+          cpus: '0.50'
+          memory: 384M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
     restart: unless-stopped
 
-  # Node Standby (Read-Only) - Replica 2
-  postgres-replica-2:
-    image: postgres:15-alpine
-    container_name: digital-banking-db-replica-2
+  pc1-auth2:
+    image: digital-banking-system:pc1
+    pull_policy: never
+    container_name: pc1-auth2
     environment:
-      - PGDATA=/var/lib/postgresql/data
-    entrypoint: ["/bin/bash", "/entrypoint-replica.sh"]
-    ports:
-      - "5434:5432"
-    volumes:
-      - postgres-replica2-data:/var/lib/postgresql/data
-      - ./docker/postgres/entrypoint-replica.sh:/entrypoint-replica.sh:ro
+      <<: *spring-common-env
+      APP_INSTANCE_NAME: pc1-auth2
+      APP_INSTANCE_ROLE: auth
     depends_on:
-      postgres-primary:
+      pc1-redis:
         condition: service_healthy
+      pc1-cluster-init:
+        condition: service_completed_successfully
     networks:
-      - banking-network
+      - pc1-network
     deploy:
       resources:
         limits:
-          cpus: '0.25'
-          memory: 256M
+          cpus: '0.50'
+          memory: 384M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
     restart: unless-stopped
 
   # ==========================================================
-  # 4. BACKUP (Backup Berkala & Pemulihan Data)
+  # 6. APPLICATION TIER - AUTOSCALER 3-5 (0,75 vCPU · 384 MB each)
+  #    Base active instances: pc1-app1, pc1-app2, pc1-app3
+  #    Elastic scale-out instances: pc1-app4, pc1-app5 (profile: scale)
   # ==========================================================
-  backup:
-    image: postgres:15-alpine
-    container_name: digital-banking-backup
+  pc1-app1:
+    image: digital-banking-system:pc1
+    pull_policy: never
+    container_name: pc1-app1
     environment:
-      - PGPASSWORD=1234
-    volumes:
-      - postgres-backups:/backups
-      - ./docker/backup/backup.sh:/backup.sh:ro
-      - ./docker/backup/restore.sh:/restore.sh:ro
-    entrypoint: ["/bin/sh", "-c", "while true; do /backup.sh; sleep 21600; done"]
+      <<: *spring-common-env
+      APP_INSTANCE_NAME: pc1-app1
+      APP_INSTANCE_ROLE: app
     depends_on:
-      postgres-primary:
+      pc1-redis:
+        condition: service_healthy
+      pc1-cluster-init:
+        condition: service_completed_successfully
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 384M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    restart: unless-stopped
+
+  pc1-app2:
+    image: digital-banking-system:pc1
+    pull_policy: never
+    container_name: pc1-app2
+    environment:
+      <<: *spring-common-env
+      APP_INSTANCE_NAME: pc1-app2
+      APP_INSTANCE_ROLE: app
+    depends_on:
+      pc1-redis:
+        condition: service_healthy
+      pc1-cluster-init:
+        condition: service_completed_successfully
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 384M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    restart: unless-stopped
+
+  pc1-app3:
+    image: digital-banking-system:pc1
+    pull_policy: never
+    container_name: pc1-app3
+    environment:
+      <<: *spring-common-env
+      APP_INSTANCE_NAME: pc1-app3
+      APP_INSTANCE_ROLE: app
+    depends_on:
+      pc1-redis:
+        condition: service_healthy
+      pc1-cluster-init:
+        condition: service_completed_successfully
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 384M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    restart: unless-stopped
+
+  pc1-app4:
+    image: digital-banking-system:pc1
+    pull_policy: never
+    container_name: pc1-app4
+    profiles: ["scale"]
+    environment:
+      <<: *spring-common-env
+      APP_INSTANCE_NAME: pc1-app4
+      APP_INSTANCE_ROLE: app
+    depends_on:
+      pc1-redis:
+        condition: service_healthy
+      pc1-proxysql:
         condition: service_healthy
     networks:
-      - banking-network
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 384M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
     restart: unless-stopped
+
+  pc1-app5:
+    image: digital-banking-system:pc1
+    pull_policy: never
+    container_name: pc1-app5
+    profiles: ["scale"]
+    environment:
+      <<: *spring-common-env
+      APP_INSTANCE_NAME: pc1-app5
+      APP_INSTANCE_ROLE: app
+    depends_on:
+      pc1-redis:
+        condition: service_healthy
+      pc1-proxysql:
+        condition: service_healthy
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 384M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+    restart: unless-stopped
+
+  # ==========================================================
+  # 7. SHARD ROUTER (pc1-proxysql : user_id mod 5 + split R/W - 0,5 vCPU · 256 MB)
+  # ==========================================================
+  pc1-proxysql:
+    image: proxysql/proxysql:2.7.1
+    container_name: pc1-proxysql
+    volumes:
+      - ./docker/proxysql/proxysql.cnf:/etc/proxysql.cnf:ro
+      - proxysql-data:/var/lib/proxysql
+    depends_on:
+      pc1-s1-primary:
+        condition: service_healthy
+      pc1-s2-primary:
+        condition: service_healthy
+      pc1-s3-primary:
+        condition: service_healthy
+      pc1-s4-primary:
+        condition: service_healthy
+      pc1-s5-primary:
+        condition: service_healthy
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-P", "6032", "-uadmin", "-padmin"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ==========================================================
+  # 8. DATABASE LAYER - 5 SHARDS (Primary + Replica per Shard)
+  #    Ports 3311..3315 exposed for realtime Inter-PC replication to PC 2
+  # ==========================================================
+
+  # --- SHARD 1 (id mod 5 = 0) ---
+  pc1-s1-primary:
+    image: mysql:8.0
+    container_name: pc1-s1-primary
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=101", "--auto-increment-increment=5", "--auto-increment-offset=5"]
+    ports:
+      - "3311:3306"
+    volumes:
+      - s1-primary-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  pc1-s1-replica:
+    image: mysql:8.0
+    container_name: pc1-s1-replica
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=111"]
+    volumes:
+      - s1-replica-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+    depends_on:
+      pc1-s1-primary:
+        condition: service_healthy
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  # --- SHARD 2 (id mod 5 = 1) ---
+  pc1-s2-primary:
+    image: mysql:8.0
+    container_name: pc1-s2-primary
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=102", "--auto-increment-increment=5", "--auto-increment-offset=1"]
+    ports:
+      - "3312:3306"
+    volumes:
+      - s2-primary-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  pc1-s2-replica:
+    image: mysql:8.0
+    container_name: pc1-s2-replica
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=112"]
+    volumes:
+      - s2-replica-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+    depends_on:
+      pc1-s2-primary:
+        condition: service_healthy
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  # --- SHARD 3 (id mod 5 = 2) ---
+  pc1-s3-primary:
+    image: mysql:8.0
+    container_name: pc1-s3-primary
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=103", "--auto-increment-increment=5", "--auto-increment-offset=2"]
+    ports:
+      - "3313:3306"
+    volumes:
+      - s3-primary-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  pc1-s3-replica:
+    image: mysql:8.0
+    container_name: pc1-s3-replica
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=113"]
+    volumes:
+      - s3-replica-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+    depends_on:
+      pc1-s3-primary:
+        condition: service_healthy
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  # --- SHARD 4 (id mod 5 = 3) ---
+  pc1-s4-primary:
+    image: mysql:8.0
+    container_name: pc1-s4-primary
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=104", "--auto-increment-increment=5", "--auto-increment-offset=3"]
+    ports:
+      - "3314:3306"
+    volumes:
+      - s4-primary-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  pc1-s4-replica:
+    image: mysql:8.0
+    container_name: pc1-s4-replica
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=114"]
+    volumes:
+      - s4-replica-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+    depends_on:
+      pc1-s4-primary:
+        condition: service_healthy
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  # --- SHARD 5 (id mod 5 = 4) ---
+  pc1-s5-primary:
+    image: mysql:8.0
+    container_name: pc1-s5-primary
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=105", "--auto-increment-increment=5", "--auto-increment-offset=4"]
+    ports:
+      - "3315:3306"
+    volumes:
+      - s5-primary-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  pc1-s5-replica:
+    image: mysql:8.0
+    container_name: pc1-s5-replica
+    environment:
+      <<: *mysql-common-env
+    command: ["--server-id=115"]
+    volumes:
+      - s5-replica-data:/var/lib/mysql
+      - ./docker/mysql/conf.d/low-memory.cnf:/etc/mysql/conf.d/low-memory.cnf:ro
+    depends_on:
+      pc1-s5-primary:
+        condition: service_healthy
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+    healthcheck: *mysql-healthcheck
+    restart: unless-stopped
+
+  # ==========================================================
+  # 9. ONE-SHOT REPLICATION & PROXYSQL BOOTSTRAPPER
+  # ==========================================================
+  pc1-cluster-init:
+    image: mysql:8.0
+    container_name: pc1-cluster-init
+    volumes:
+      - ./docker/mysql/init-cluster-replication.sh:/init-cluster-replication.sh:ro
+    entrypoint: ["/bin/bash", "/init-cluster-replication.sh"]
+    depends_on:
+      pc1-proxysql:
+        condition: service_healthy
+      pc1-s1-replica:
+        condition: service_healthy
+      pc1-s2-replica:
+        condition: service_healthy
+      pc1-s3-replica:
+        condition: service_healthy
+      pc1-s4-replica:
+        condition: service_healthy
+      pc1-s5-replica:
+        condition: service_healthy
+    networks:
+      - pc1-network
+    restart: "no"
 
 # ==========================================================
-# 5. PERSISTENCE STORAGE (Named Volumes)
+# PERSISTENT STORAGE (10 Shard Volumes + ProxySQL Volume)
 # ==========================================================
 volumes:
-  postgres-primary-data:
-    name: digital-banking-postgres-primary-data
-  postgres-replica1-data:
-    name: digital-banking-postgres-replica1-data
-  postgres-replica2-data:
-    name: digital-banking-postgres-replica2-data
-  postgres-backups:
-    name: digital-banking-postgres-backups
+  s1-primary-data:
+    name: s1-primary-data
+  s1-replica-data:
+    name: s1-replica-data
+  s2-primary-data:
+    name: s2-primary-data
+  s2-replica-data:
+    name: s2-replica-data
+  s3-primary-data:
+    name: s3-primary-data
+  s3-replica-data:
+    name: s3-replica-data
+  s4-primary-data:
+    name: s4-primary-data
+  s4-replica-data:
+    name: s4-replica-data
+  s5-primary-data:
+    name: s5-primary-data
+  s5-replica-data:
+    name: s5-replica-data
+  proxysql-data:
+    name: pc1-proxysql-data
 
 # ==========================================================
-# 6. DOCKER NETWORK
+# DOCKER NETWORK (PC 1 Internal Network)
 # ==========================================================
 networks:
-  banking-network:
-    name: digital-banking-network
+  pc1-network:
+    name: pc1-banking-network
     driver: bridge

@@ -21,9 +21,9 @@ public class TransactionMapper {
                 .type(transaction.getType())
                 .amount(transaction.getAmount())
                 .fromAccountNumber(transaction.getFromAccount() != null ?
-                        transaction.getFromAccount().getAccountNumber() : null)
+                        transaction.getFromAccount().getAccountNumber() : transaction.getFromAccountNumberSnapshot())
                 .toAccountNumber(transaction.getToAccount() != null ?
-                        transaction.getToAccount().getAccountNumber() : null)
+                        transaction.getToAccount().getAccountNumber() : transaction.getToAccountNumberSnapshot())
                 .status(transaction.getStatus())
                 .description(transaction.getDescription())
                 .balanceAfter(transaction.getBalanceAfter())

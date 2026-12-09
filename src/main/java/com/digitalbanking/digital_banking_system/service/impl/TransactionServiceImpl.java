@@ -20,14 +20,22 @@ import com.digitalbanking.digital_banking_system.repository.TransactionRepositor
 import com.digitalbanking.digital_banking_system.service.AuditService;
 import com.digitalbanking.digital_banking_system.service.TransactionService;
 import com.digitalbanking.digital_banking_system.service.UserService;
+import com.digitalbanking.digital_banking_system.sharding.CrossShardTransferExecutor;
+import com.digitalbanking.digital_banking_system.sharding.ShardContextHolder;
+import com.digitalbanking.digital_banking_system.sharding.ShardResolver;
+import com.digitalbanking.digital_banking_system.util.AccountNumberGenerator;
 import com.digitalbanking.digital_banking_system.util.TransactionReferenceGenerator;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import java.math.BigDecimal;
 import java.util.List;
+import java.util.OptionalInt;
 
 @Service
 @Transactional
@@ -39,6 +47,9 @@ public class TransactionServiceImpl implements TransactionService {
     private final TransactionMapper transactionMapper;
     private final TransactionReferenceGenerator referenceGenerator;
     private final AuditService auditService;
+
+    private CrossShardTransferExecutor crossShardTransferExecutor;
+    private TransactionTemplate transactionTemplate;
 
     public TransactionServiceImpl(TransactionRepository transactionRepository,
                                   AccountRepository accountRepository,
@@ -54,8 +65,19 @@ public class TransactionServiceImpl implements TransactionService {
         this.auditService = auditService;
     }
 
+    @Autowired(required = false)
+    public void configureSharding(CrossShardTransferExecutor crossShardTransferExecutor,
+                                  PlatformTransactionManager transactionManager) {
+        this.crossShardTransferExecutor = crossShardTransferExecutor;
+        if (transactionManager != null) {
+            this.transactionTemplate = new TransactionTemplate(transactionManager);
+        }
+    }
+
     @Override
     public TransactionDTO deposit(DepositRequest request) {
+        ensureAccountShardContext(request.getAccountNumber());
+
         Account account = accountRepository.findByAccountNumberWithLock(request.getAccountNumber())
                 .orElseThrow(() -> new ResourceNotFoundException("Account", "accountNumber", request.getAccountNumber()));
 
@@ -69,6 +91,7 @@ public class TransactionServiceImpl implements TransactionService {
                 .type(TransactionType.DEPOSIT)
                 .amount(request.getAmount())
                 .toAccount(account)
+                .toAccountNumberSnapshot(account.getAccountNumber())
                 .status(TransactionStatus.COMPLETED)
                 .description(request.getDescription() != null ? request.getDescription() : "Cash deposit")
                 .balanceAfter(account.getBalance())
@@ -85,6 +108,8 @@ public class TransactionServiceImpl implements TransactionService {
 
     @Override
     public TransactionDTO withdraw(WithdrawRequest request) {
+        ensureAccountShardContext(request.getAccountNumber());
+
         Account account = accountRepository.findByAccountNumberWithLock(request.getAccountNumber())
                 .orElseThrow(() -> new ResourceNotFoundException("Account", "accountNumber", request.getAccountNumber()));
 
@@ -106,6 +131,7 @@ public class TransactionServiceImpl implements TransactionService {
                 .type(TransactionType.WITHDRAWAL)
                 .amount(request.getAmount())
                 .fromAccount(account)
+                .fromAccountNumberSnapshot(account.getAccountNumber())
                 .status(TransactionStatus.COMPLETED)
                 .description(request.getDescription() != null ? request.getDescription() : "Cash withdrawal")
                 .balanceAfter(account.getBalance())
@@ -121,11 +147,39 @@ public class TransactionServiceImpl implements TransactionService {
     }
 
     @Override
+    @Transactional(propagation = Propagation.SUPPORTS)
     public TransactionDTO transfer(TransferRequest request) {
         if (request.getFromAccountNumber().equals(request.getToAccountNumber())) {
             throw new InvalidOperationException("transfer", "Source and destination accounts cannot be the same");
         }
 
+        if (crossShardTransferExecutor != null && crossShardTransferExecutor.isShardingEnabled()) {
+            User currentUser = userService.getCurrentUserEntity();
+            int userShard = currentUser.getId() != null
+                    ? ShardResolver.shardForUserId(currentUser.getId(), crossShardTransferExecutor.getShardCount())
+                    : 0;
+            int fromShard = crossShardTransferExecutor.resolveAccountShard(request.getFromAccountNumber(), userShard);
+            int toShard = crossShardTransferExecutor.resolveAccountShard(request.getToAccountNumber(), null);
+
+            if (fromShard != toShard) {
+                return crossShardTransferExecutor.executeCrossShardTransfer(request, currentUser, fromShard, toShard);
+            }
+
+            return ShardContextHolder.executeOnShard(fromShard, true, () -> {
+                if (transactionTemplate != null) {
+                    return transactionTemplate.execute(status -> executeSameShardTransfer(request));
+                }
+                return executeSameShardTransfer(request);
+            });
+        }
+
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> executeSameShardTransfer(request));
+        }
+        return executeSameShardTransfer(request);
+    }
+
+    private TransactionDTO executeSameShardTransfer(TransferRequest request) {
         Account fromAccount = accountRepository.findByAccountNumberWithLock(request.getFromAccountNumber())
                 .orElseThrow(() -> new ResourceNotFoundException("Account", "accountNumber", request.getFromAccountNumber()));
 
@@ -153,6 +207,8 @@ public class TransactionServiceImpl implements TransactionService {
                 .amount(request.getAmount())
                 .fromAccount(fromAccount)
                 .toAccount(toAccount)
+                .fromAccountNumberSnapshot(fromAccount.getAccountNumber())
+                .toAccountNumberSnapshot(toAccount.getAccountNumber())
                 .status(TransactionStatus.COMPLETED)
                 .description(request.getDescription() != null ? request.getDescription() : "Fund transfer")
                 .balanceAfter(fromAccount.getBalance())
@@ -181,6 +237,7 @@ public class TransactionServiceImpl implements TransactionService {
     @Override
     @Transactional(readOnly = true)
     public List<TransactionDTO> getTransactionsByAccountNumber(String accountNumber) {
+        ensureAccountShardContext(accountNumber);
         Account account = accountRepository.findByAccountNumber(accountNumber)
                 .orElseThrow(() -> new ResourceNotFoundException("Account", "accountNumber", accountNumber));
         validateAccountOwnership(account);
@@ -192,6 +249,7 @@ public class TransactionServiceImpl implements TransactionService {
     @Override
     @Transactional(readOnly = true)
     public Page<TransactionDTO> getTransactionsByAccountNumber(String accountNumber, Pageable pageable) {
+        ensureAccountShardContext(accountNumber);
         Account account = accountRepository.findByAccountNumber(accountNumber)
                 .orElseThrow(() -> new ResourceNotFoundException("Account", "accountNumber", accountNumber));
         validateAccountOwnership(account);
@@ -204,6 +262,7 @@ public class TransactionServiceImpl implements TransactionService {
     @Transactional(readOnly = true)
     public List<TransactionDTO> getCurrentUserTransactions() {
         User currentUser = userService.getCurrentUserEntity();
+        ShardContextHolder.setCurrentUserId(currentUser.getId());
         List<Transaction> transactions = transactionRepository.findByUserId(currentUser.getId());
         return transactionMapper.toDTOList(transactions);
     }
@@ -212,8 +271,19 @@ public class TransactionServiceImpl implements TransactionService {
     @Transactional(readOnly = true)
     public Page<TransactionDTO> getCurrentUserTransactions(Pageable pageable) {
         User currentUser = userService.getCurrentUserEntity();
+        ShardContextHolder.setCurrentUserId(currentUser.getId());
         return transactionRepository.findByUserId(currentUser.getId(), pageable)
                 .map(transactionMapper::toDTO);
+    }
+
+    private void ensureAccountShardContext(String accountNumber) {
+        if (ShardContextHolder.getCurrentShard() == null) {
+            int count = crossShardTransferExecutor != null
+                    ? crossShardTransferExecutor.getShardCount()
+                    : ShardResolver.DEFAULT_SHARD_COUNT;
+            OptionalInt extracted = AccountNumberGenerator.extractShard(accountNumber, count);
+            extracted.ifPresent(ShardContextHolder::setCurrentShard);
+        }
     }
 
     private void validateAccountActive(Account account) {

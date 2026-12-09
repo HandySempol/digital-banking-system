@@ -8,6 +8,7 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
+import java.io.Serial;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -21,6 +22,9 @@ import java.util.List;
 @AllArgsConstructor
 @Builder
 public class User implements UserDetails {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -104,5 +108,26 @@ public class User implements UserDetails {
 
     public String getFullName() {
         return firstName + " " + lastName;
+    }
+
+    /**
+     * Ensures safe JDK serialization into Redis HTTP Session without serializing
+     * Hibernate PersistentBag proxies or detached Account collections.
+     */
+    @Serial
+    private Object writeReplace() {
+        return User.builder()
+                .id(this.id)
+                .email(this.email)
+                .password(this.password)
+                .firstName(this.firstName)
+                .lastName(this.lastName)
+                .phone(this.phone)
+                .role(this.role)
+                .status(this.status)
+                .accounts(new ArrayList<>())
+                .createdAt(this.createdAt)
+                .updatedAt(this.updatedAt)
+                .build();
     }
 }

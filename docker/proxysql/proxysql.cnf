@@ -1,0 +1,120 @@
+datadir="/var/lib/proxysql"
+errorlog="/var/lib/proxysql/proxysql.log"
+
+admin_variables=
+{
+    admin_credentials="admin:admin;radmin:radmin"
+    mysql_ifaces="0.0.0.0:6032"
+}
+
+mysql_variables=
+{
+    threads=4
+    max_connections=512
+    default_query_delay=0
+    default_query_timeout=30000
+    have_compress=true
+    poll_timeout=2000
+    interfaces="0.0.0.0:6033"
+    default_schema="digitalbank"
+    stacksize=1048576
+    server_version="8.0.36"
+    connect_timeout_server=3000
+    monitor_username="monitor"
+    monitor_password="monitor_pass"
+    monitor_history=60000
+    monitor_connect_interval=3000
+    monitor_ping_interval=3000
+    monitor_read_only_interval=1500
+    monitor_read_only_timeout=800
+    ping_interval_server_msec=10000
+    ping_timeout_server=500
+    commands_stats=true
+    sessions_sort=true
+    connect_retries_on_failure=5
+}
+
+# ==========================================================
+# 5 Shards (Writer Hostgroups: 10,20,30,40,50 | Reader Hostgroups: 11,21,31,41,51)
+#   Shard 1 (user_id mod 5 = 0) -> Writer HG 10, Reader HG 11
+#   Shard 2 (user_id mod 5 = 1) -> Writer HG 20, Reader HG 21
+#   Shard 3 (user_id mod 5 = 2) -> Writer HG 30, Reader HG 31
+#   Shard 4 (user_id mod 5 = 3) -> Writer HG 40, Reader HG 41
+#   Shard 5 (user_id mod 5 = 4) -> Writer HG 50, Reader HG 51
+# Each Primary is also registered in Reader HG with weight=1 (vs Replica weight=1000)
+# so Read queries go to Replica and seamlessly fall back to Primary if Replica is offline.
+# ==========================================================
+mysql_servers =
+(
+    # SHARD 1 (id mod 5 = 0)
+    { address="pc1-s1-primary", port=3306, hostgroup=10, max_connections=50, weight=1000 },
+    { address="pc1-s1-replica", port=3306, hostgroup=11, max_connections=50, weight=1000 },
+    { address="pc1-s1-primary", port=3306, hostgroup=11, max_connections=50, weight=1 },
+
+    # SHARD 2 (id mod 5 = 1)
+    { address="pc1-s2-primary", port=3306, hostgroup=20, max_connections=50, weight=1000 },
+    { address="pc1-s2-replica", port=3306, hostgroup=21, max_connections=50, weight=1000 },
+    { address="pc1-s2-primary", port=3306, hostgroup=21, max_connections=50, weight=1 },
+
+    # SHARD 3 (id mod 5 = 2)
+    { address="pc1-s3-primary", port=3306, hostgroup=30, max_connections=50, weight=1000 },
+    { address="pc1-s3-replica", port=3306, hostgroup=31, max_connections=50, weight=1000 },
+    { address="pc1-s3-primary", port=3306, hostgroup=31, max_connections=50, weight=1 },
+
+    # SHARD 4 (id mod 5 = 3)
+    { address="pc1-s4-primary", port=3306, hostgroup=40, max_connections=50, weight=1000 },
+    { address="pc1-s4-replica", port=3306, hostgroup=41, max_connections=50, weight=1000 },
+    { address="pc1-s4-primary", port=3306, hostgroup=41, max_connections=50, weight=1 },
+
+    # SHARD 5 (id mod 5 = 4)
+    { address="pc1-s5-primary", port=3306, hostgroup=50, max_connections=50, weight=1000 },
+    { address="pc1-s5-replica", port=3306, hostgroup=51, max_connections=50, weight=1000 },
+    { address="pc1-s5-primary", port=3306, hostgroup=51, max_connections=50, weight=1 }
+)
+
+# Notice: We do NOT enable mysql_replication_hostgroups auto-shuffling for Primaries because
+# Primary (read_only=0) is intentionally kept as a weight=1 fallback inside Reader HG (11..51),
+# while failover.sh updates hostgroup assignments explicitly during Primary promotion.
+
+mysql_users =
+(
+    {
+        username = "banking_user"
+        password = "banking_pass"
+        default_hostgroup = 10
+        max_connections = 400
+        default_schema = "digitalbank"
+        active = 1
+        transaction_persistent = 1
+    }
+)
+
+# ==========================================================
+# Query Rules: Shard Routing (user_id mod 5 -> shard=0..4) + Read/Write Split (rw=w|r)
+# ==========================================================
+mysql_query_rules =
+(
+    # Shard 1 (user_id mod 5 = 0)
+    { rule_id=100, active=1, match_pattern="^/\* shard=0,rw=w", destination_hostgroup=10, apply=1 },
+    { rule_id=101, active=1, match_pattern="^/\* shard=0,rw=r", destination_hostgroup=11, apply=1 },
+
+    # Shard 2 (user_id mod 5 = 1)
+    { rule_id=200, active=1, match_pattern="^/\* shard=1,rw=w", destination_hostgroup=20, apply=1 },
+    { rule_id=201, active=1, match_pattern="^/\* shard=1,rw=r", destination_hostgroup=21, apply=1 },
+
+    # Shard 3 (user_id mod 5 = 2)
+    { rule_id=300, active=1, match_pattern="^/\* shard=2,rw=w", destination_hostgroup=30, apply=1 },
+    { rule_id=301, active=1, match_pattern="^/\* shard=2,rw=r", destination_hostgroup=31, apply=1 },
+
+    # Shard 4 (user_id mod 5 = 3)
+    { rule_id=400, active=1, match_pattern="^/\* shard=3,rw=w", destination_hostgroup=40, apply=1 },
+    { rule_id=401, active=1, match_pattern="^/\* shard=3,rw=r", destination_hostgroup=41, apply=1 },
+
+    # Shard 5 (user_id mod 5 = 4)
+    { rule_id=500, active=1, match_pattern="^/\* shard=4,rw=w", destination_hostgroup=50, apply=1 },
+    { rule_id=501, active=1, match_pattern="^/\* shard=4,rw=r", destination_hostgroup=51, apply=1 },
+
+    # Fallback: direct user_id = <number> queries without comment hint
+    { rule_id=900, active=1, match_pattern="^SELECT .* FOR UPDATE", destination_hostgroup=10, apply=1 },
+    { rule_id=901, active=1, match_pattern="^SELECT ", destination_hostgroup=11, apply=1 }
+)

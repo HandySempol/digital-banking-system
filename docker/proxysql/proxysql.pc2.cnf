@@ -1,0 +1,97 @@
+datadir="/var/lib/proxysql"
+errorlog="/var/lib/proxysql/proxysql.log"
+
+admin_variables=
+{
+    admin_credentials="admin:admin;radmin:radmin"
+    mysql_ifaces="0.0.0.0:6032"
+}
+
+mysql_variables=
+{
+    threads=4
+    max_connections=512
+    default_query_delay=0
+    default_query_timeout=30000
+    have_compress=true
+    poll_timeout=2000
+    interfaces="0.0.0.0:6033"
+    default_schema="digitalbank"
+    stacksize=1048576
+    server_version="8.0.36"
+    connect_timeout_server=3000
+    monitor_username="monitor"
+    monitor_password="monitor_pass"
+    monitor_history=60000
+    monitor_connect_interval=3000
+    monitor_ping_interval=3000
+    monitor_read_only_interval=1500
+    monitor_read_only_timeout=800
+    ping_interval_server_msec=10000
+    ping_timeout_server=500
+    commands_stats=true
+    sessions_sort=true
+    connect_retries_on_failure=5
+}
+
+mysql_servers =
+(
+    # SHARD 1 (salinan)
+    { address="pc2-s1-primary", port=3306, hostgroup=10, max_connections=50, weight=1000 },
+    { address="pc2-s1-replica", port=3306, hostgroup=11, max_connections=50, weight=1000 },
+    { address="pc2-s1-primary", port=3306, hostgroup=11, max_connections=50, weight=1 },
+
+    # SHARD 2 (salinan)
+    { address="pc2-s2-primary", port=3306, hostgroup=20, max_connections=50, weight=1000 },
+    { address="pc2-s2-replica", port=3306, hostgroup=21, max_connections=50, weight=1000 },
+    { address="pc2-s2-primary", port=3306, hostgroup=21, max_connections=50, weight=1 },
+
+    # SHARD 3 (salinan)
+    { address="pc2-s3-primary", port=3306, hostgroup=30, max_connections=50, weight=1000 },
+    { address="pc2-s3-replica", port=3306, hostgroup=31, max_connections=50, weight=1000 },
+    { address="pc2-s3-primary", port=3306, hostgroup=31, max_connections=50, weight=1 },
+
+    # SHARD 4 (salinan)
+    { address="pc2-s4-primary", port=3306, hostgroup=40, max_connections=50, weight=1000 },
+    { address="pc2-s4-replica", port=3306, hostgroup=41, max_connections=50, weight=1000 },
+    { address="pc2-s4-primary", port=3306, hostgroup=41, max_connections=50, weight=1 },
+
+    # SHARD 5 (salinan)
+    { address="pc2-s5-primary", port=3306, hostgroup=50, max_connections=50, weight=1000 },
+    { address="pc2-s5-replica", port=3306, hostgroup=51, max_connections=50, weight=1000 },
+    { address="pc2-s5-primary", port=3306, hostgroup=51, max_connections=50, weight=1 }
+)
+
+mysql_users =
+(
+    {
+        username = "banking_user"
+        password = "banking_pass"
+        default_hostgroup = 10
+        max_connections = 400
+        default_schema = "digitalbank"
+        active = 1
+        transaction_persistent = 1
+    }
+)
+
+mysql_query_rules =
+(
+    { rule_id=100, active=1, match_pattern="^/\* shard=0,rw=w", destination_hostgroup=10, apply=1 },
+    { rule_id=101, active=1, match_pattern="^/\* shard=0,rw=r", destination_hostgroup=11, apply=1 },
+
+    { rule_id=200, active=1, match_pattern="^/\* shard=1,rw=w", destination_hostgroup=20, apply=1 },
+    { rule_id=201, active=1, match_pattern="^/\* shard=1,rw=r", destination_hostgroup=21, apply=1 },
+
+    { rule_id=300, active=1, match_pattern="^/\* shard=2,rw=w", destination_hostgroup=30, apply=1 },
+    { rule_id=301, active=1, match_pattern="^/\* shard=2,rw=r", destination_hostgroup=31, apply=1 },
+
+    { rule_id=400, active=1, match_pattern="^/\* shard=3,rw=w", destination_hostgroup=40, apply=1 },
+    { rule_id=401, active=1, match_pattern="^/\* shard=3,rw=r", destination_hostgroup=41, apply=1 },
+
+    { rule_id=500, active=1, match_pattern="^/\* shard=4,rw=w", destination_hostgroup=50, apply=1 },
+    { rule_id=501, active=1, match_pattern="^/\* shard=4,rw=r", destination_hostgroup=51, apply=1 },
+
+    { rule_id=900, active=1, match_pattern="^SELECT .* FOR UPDATE", destination_hostgroup=10, apply=1 },
+    { rule_id=901, active=1, match_pattern="^SELECT ", destination_hostgroup=11, apply=1 }
+)

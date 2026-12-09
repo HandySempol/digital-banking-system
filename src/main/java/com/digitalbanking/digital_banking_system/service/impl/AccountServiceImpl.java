@@ -19,6 +19,8 @@ import com.digitalbanking.digital_banking_system.repository.TransactionRepositor
 import com.digitalbanking.digital_banking_system.service.AccountService;
 import com.digitalbanking.digital_banking_system.service.AuditService;
 import com.digitalbanking.digital_banking_system.service.UserService;
+import com.digitalbanking.digital_banking_system.sharding.ShardContextHolder;
+import com.digitalbanking.digital_banking_system.sharding.ShardResolver;
 import com.digitalbanking.digital_banking_system.util.AccountNumberGenerator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.OptionalInt;
 
 @Service
 @Transactional
@@ -58,10 +61,12 @@ public class AccountServiceImpl implements AccountService {
     @Override
     public AccountDTO createAccount(CreateAccountRequest request) {
         User currentUser = userService.getCurrentUserEntity();
+        ShardContextHolder.setCurrentUserId(currentUser.getId());
 
         String accountNumber;
         do {
-            accountNumber = accountNumberGenerator.generate();
+            String shardedNumber = accountNumberGenerator.generateForUser(currentUser.getId());
+            accountNumber = (shardedNumber != null) ? shardedNumber : accountNumberGenerator.generate();
         } while (accountRepository.existsByAccountNumber(accountNumber));
 
         BigDecimal initialDeposit = request.getInitialDeposit() != null ?
@@ -95,6 +100,7 @@ public class AccountServiceImpl implements AccountService {
     @Override
     @Transactional(readOnly = true)
     public AccountDTO getAccountByNumber(String accountNumber) {
+        applyShardFromAccountNumber(accountNumber);
         Account account = accountRepository.findByAccountNumber(accountNumber)
                 .orElseThrow(() -> new ResourceNotFoundException("Account", "accountNumber", accountNumber));
         validateAccountOwnership(account);
@@ -104,6 +110,7 @@ public class AccountServiceImpl implements AccountService {
     @Override
     @Transactional(readOnly = true)
     public Account getAccountEntityByNumber(String accountNumber) {
+        applyShardFromAccountNumber(accountNumber);
         return accountRepository.findByAccountNumber(accountNumber)
                 .orElseThrow(() -> new ResourceNotFoundException("Account", "accountNumber", accountNumber));
     }
@@ -112,6 +119,7 @@ public class AccountServiceImpl implements AccountService {
     @Transactional(readOnly = true)
     public List<AccountDTO> getCurrentUserAccounts() {
         User currentUser = userService.getCurrentUserEntity();
+        ShardContextHolder.setCurrentUserId(currentUser.getId());
         List<Account> accounts = accountRepository.findByUser(currentUser);
         return accountMapper.toDTOList(accounts);
     }
@@ -119,6 +127,7 @@ public class AccountServiceImpl implements AccountService {
     @Override
     @Transactional(readOnly = true)
     public List<AccountDTO> getAccountsByUserId(Long userId) {
+        ShardContextHolder.setCurrentUserId(userId);
         List<Account> accounts = accountRepository.findByUserId(userId);
         return accountMapper.toDTOList(accounts);
     }
@@ -145,12 +154,14 @@ public class AccountServiceImpl implements AccountService {
         List<TransactionDTO> transactionDTOs = transactionMapper.toDTOList(transactions);
 
         BigDecimal totalCredits = transactions.stream()
-                .filter(t -> t.getToAccount() != null && t.getToAccount().equals(account))
+                .filter(t -> (t.getToAccount() != null && t.getToAccount().equals(account))
+                        || accountNumber.equals(t.getToAccountNumberSnapshot()))
                 .map(Transaction::getAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal totalDebits = transactions.stream()
-                .filter(t -> t.getFromAccount() != null && t.getFromAccount().equals(account))
+                .filter(t -> (t.getFromAccount() != null && t.getFromAccount().equals(account))
+                        || accountNumber.equals(t.getFromAccountNumberSnapshot()))
                 .map(Transaction::getAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
@@ -215,6 +226,13 @@ public class AccountServiceImpl implements AccountService {
     public void validateAccountActive(Account account) {
         if (account.getStatus() != AccountStatus.ACTIVE) {
             throw new AccountNotActiveException(account.getAccountNumber(), account.getStatus().name());
+        }
+    }
+
+    private void applyShardFromAccountNumber(String accountNumber) {
+        if (ShardContextHolder.getCurrentShard() == null) {
+            OptionalInt shard = AccountNumberGenerator.extractShard(accountNumber, ShardResolver.DEFAULT_SHARD_COUNT);
+            shard.ifPresent(ShardContextHolder::setCurrentShard);
         }
     }
 

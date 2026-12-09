@@ -11,13 +11,18 @@ import com.digitalbanking.digital_banking_system.mapper.UserMapper;
 import com.digitalbanking.digital_banking_system.repository.UserRepository;
 import com.digitalbanking.digital_banking_system.service.AuditService;
 import com.digitalbanking.digital_banking_system.service.UserService;
+import com.digitalbanking.digital_banking_system.sharding.EmailShardDirectory;
+import com.digitalbanking.digital_banking_system.sharding.ShardContextHolder;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @Transactional
@@ -28,6 +33,8 @@ public class UserServiceImpl implements UserService {
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
 
+    private EmailShardDirectory emailShardDirectory;
+
     public UserServiceImpl(UserRepository userRepository,
                            UserMapper userMapper,
                            PasswordEncoder passwordEncoder,
@@ -36,6 +43,11 @@ public class UserServiceImpl implements UserService {
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
+    }
+
+    @Autowired(required = false)
+    public void setEmailShardDirectory(EmailShardDirectory emailShardDirectory) {
+        this.emailShardDirectory = emailShardDirectory;
     }
 
     @Override
@@ -48,7 +60,16 @@ public class UserServiceImpl implements UserService {
     @Transactional(readOnly = true)
     public User getCurrentUserEntity() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof User principalUser
+                && principalUser.getId() != null) {
+            ShardContextHolder.setCurrentUserId(principalUser.getId());
+        }
         String email = authentication.getName();
+        if (emailShardDirectory != null && emailShardDirectory.isShardingEnabled()
+                && ShardContextHolder.getCurrentShard() == null) {
+            return emailShardDirectory.findByEmail(email, userRepository, false)
+                    .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
+        }
         return userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
     }
@@ -56,6 +77,7 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(readOnly = true)
     public UserDTO getUserById(Long id) {
+        ShardContextHolder.setCurrentUserId(id);
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", id));
         return userMapper.toDTO(user);
@@ -64,7 +86,10 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(readOnly = true)
     public UserDTO getUserByEmail(String email) {
-        User user = userRepository.findByEmail(email)
+        Optional<User> resolved = emailShardDirectory != null
+                ? emailShardDirectory.findByEmail(email, userRepository, false)
+                : userRepository.findByEmail(email);
+        User user = resolved
                 .orElseThrow(() -> new ResourceNotFoundException("User", "email", email));
         return userMapper.toDTO(user);
     }
@@ -72,11 +97,19 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(readOnly = true)
     public List<UserDTO> getAllUsers() {
+        if (emailShardDirectory != null && emailShardDirectory.isShardingEnabled()) {
+            List<User> aggregated = new ArrayList<>();
+            for (int shard = 0; shard < emailShardDirectory.getShardCount(); shard++) {
+                aggregated.addAll(ShardContextHolder.executeOnShard(shard, false, userRepository::findAll));
+            }
+            return userMapper.toDTOList(aggregated);
+        }
         return userMapper.toDTOList(userRepository.findAll());
     }
 
     @Override
     public UserDTO updateUser(Long id, UpdateUserRequest request) {
+        ShardContextHolder.setCurrentUserId(id);
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", id));
 
@@ -106,6 +139,7 @@ public class UserServiceImpl implements UserService {
     @Override
     public void changePassword(ChangePasswordRequest request) {
         User user = getCurrentUserEntity();
+        ShardContextHolder.setCurrentUserId(user.getId());
 
         if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
             throw new InvalidOperationException("password change", "Current password is incorrect");
@@ -123,6 +157,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public void deactivateUser(Long id) {
+        ShardContextHolder.setCurrentUserId(id);
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", id));
 
@@ -135,6 +170,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public void activateUser(Long id) {
+        ShardContextHolder.setCurrentUserId(id);
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User", "id", id));
 

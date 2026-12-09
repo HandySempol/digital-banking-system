@@ -19,14 +19,22 @@ import com.digitalbanking.digital_banking_system.repository.UserRepository;
 import com.digitalbanking.digital_banking_system.security.JwtService;
 import com.digitalbanking.digital_banking_system.service.AuditService;
 import com.digitalbanking.digital_banking_system.service.AuthService;
+import com.digitalbanking.digital_banking_system.sharding.EmailShardDirectory;
+import com.digitalbanking.digital_banking_system.sharding.ShardContextHolder;
+import com.digitalbanking.digital_banking_system.sharding.ShardResolver;
 import com.digitalbanking.digital_banking_system.util.AccountNumberGenerator;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.util.Optional;
 
 @Service
 @Transactional
@@ -40,6 +48,9 @@ public class AuthServiceImpl implements AuthService {
     private final UserMapper userMapper;
     private final AuditService auditService;
     private final AccountNumberGenerator accountNumberGenerator;
+
+    private EmailShardDirectory emailShardDirectory;
+    private TransactionTemplate transactionTemplate;
 
     public AuthServiceImpl(UserRepository userRepository,
                            AccountRepository accountRepository,
@@ -59,13 +70,48 @@ public class AuthServiceImpl implements AuthService {
         this.accountNumberGenerator = accountNumberGenerator;
     }
 
+    @Autowired(required = false)
+    public void configureSharding(EmailShardDirectory emailShardDirectory,
+                                  PlatformTransactionManager transactionManager) {
+        this.emailShardDirectory = emailShardDirectory;
+        if (transactionManager != null) {
+            this.transactionTemplate = new TransactionTemplate(transactionManager);
+        }
+    }
+
     @Override
+    @Transactional(propagation = Propagation.SUPPORTS)
     public AuthResponse register(CreateUserRequest request) {
+        int shardCount = emailShardDirectory != null
+                ? emailShardDirectory.getShardCount()
+                : ShardResolver.DEFAULT_SHARD_COUNT;
+        int targetShard = ShardResolver.shardForEmail(request.getEmail(), shardCount);
+
+        if (emailShardDirectory != null && emailShardDirectory.isShardingEnabled()) {
+            if (emailShardDirectory.findByEmail(request.getEmail(), userRepository, true).isPresent()) {
+                throw new DuplicateResourceException("User", "email", request.getEmail());
+            }
+            if (request.getPhone() != null && !request.getPhone().isBlank()
+                    && emailShardDirectory.existsByPhoneAcrossShards(request.getPhone(), targetShard, userRepository)) {
+                throw new DuplicateResourceException("User", "phone", request.getPhone());
+            }
+        }
+
+        return ShardContextHolder.executeOnShard(targetShard, true, () -> {
+            if (transactionTemplate != null) {
+                return transactionTemplate.execute(status -> persistRegistration(request, shardCount));
+            }
+            return persistRegistration(request, shardCount);
+        });
+    }
+
+    private AuthResponse persistRegistration(CreateUserRequest request, int shardCount) {
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new DuplicateResourceException("User", "email", request.getEmail());
         }
 
-        if (request.getPhone() != null && userRepository.existsByPhone(request.getPhone())) {
+        if (request.getPhone() != null && !request.getPhone().isBlank()
+                && userRepository.existsByPhone(request.getPhone())) {
             throw new DuplicateResourceException("User", "phone", request.getPhone());
         }
 
@@ -80,11 +126,16 @@ public class AuthServiceImpl implements AuthService {
                 .build();
 
         User savedUser = userRepository.save(user);
+        ShardContextHolder.setCurrentUserId(savedUser.getId(), shardCount);
+        if (emailShardDirectory != null) {
+            emailShardDirectory.rememberUser(savedUser.getEmail(), savedUser.getId());
+        }
 
-        // Auto-create a SAVINGS account for the new user
+        // Auto-create a SAVINGS account whose account number encodes (user_id mod 5)
         String accountNumber;
         do {
-            accountNumber = accountNumberGenerator.generate();
+            String shardedNumber = accountNumberGenerator.generateForUser(savedUser.getId(), shardCount);
+            accountNumber = (shardedNumber != null) ? shardedNumber : accountNumberGenerator.generate();
         } while (accountRepository.existsByAccountNumber(accountNumber));
 
         Account account = Account.builder()
@@ -108,33 +159,54 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional(propagation = Propagation.SUPPORTS)
     public AuthResponse login(LoginRequest request) {
         authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
         );
 
-        User user = userRepository.findByEmail(request.getEmail())
+        Optional<User> resolved = emailShardDirectory != null
+                ? emailShardDirectory.findByEmail(request.getEmail(), userRepository, false)
+                : userRepository.findByEmail(request.getEmail());
+
+        User user = resolved
                 .orElseThrow(() -> new InvalidOperationException("login", "User not found"));
 
         if (user.getStatus() != Status.ACTIVE) {
             throw new InvalidOperationException("login", "User account is not active");
         }
 
+        ShardContextHolder.setCurrentUserId(user.getId());
+
         String accessToken = jwtService.generateToken(user);
         String refreshToken = jwtService.generateRefreshToken(user);
         UserDTO userDTO = userMapper.toDTO(user);
 
-        auditService.log(user, "USER_LOGIN", "User", user.getId(), null, null, null);
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(
+                    status -> auditService.log(user, "USER_LOGIN", "User", user.getId(), null, null, null));
+        } else {
+            auditService.log(user, "USER_LOGIN", "User", user.getId(), null, null, null);
+        }
 
         return AuthResponse.of(accessToken, refreshToken, jwtService.getExpirationTime(), userDTO);
     }
 
     @Override
+    @Transactional(propagation = Propagation.SUPPORTS)
     public AuthResponse refreshToken(RefreshTokenRequest request) {
         String refreshToken = request.getRefreshToken();
+        Long tokenUserId = jwtService.extractUserId(refreshToken);
+        if (tokenUserId != null) {
+            ShardContextHolder.setCurrentUserId(tokenUserId);
+        }
         String userEmail = jwtService.extractUsername(refreshToken);
 
-        User user = userRepository.findByEmail(userEmail)
+        Optional<User> resolved = emailShardDirectory != null
+                ? emailShardDirectory.findByEmail(userEmail, userRepository, false)
+                : userRepository.findByEmail(userEmail);
+
+        User user = resolved
                 .orElseThrow(() -> new InvalidOperationException("token refresh", "User not found"));
 
         if (!jwtService.isTokenValid(refreshToken, user)) {

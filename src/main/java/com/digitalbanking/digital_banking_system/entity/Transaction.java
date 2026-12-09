@@ -39,6 +39,12 @@ public class Transaction {
     @JoinColumn(name = "to_account_id")
     private Account toAccount;
 
+    @Column(name = "from_account_number", length = 20)
+    private String fromAccountNumberSnapshot;
+
+    @Column(name = "to_account_number", length = 20)
+    private String toAccountNumberSnapshot;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     @Builder.Default
