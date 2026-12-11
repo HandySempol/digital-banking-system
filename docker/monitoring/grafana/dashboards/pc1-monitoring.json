@@ -1,0 +1,80 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "refresh": "5s",
+  "schemaVersion": 39,
+  "tags": ["digital-banking", "pc1", "docker"],
+  "templating": { "list": [] },
+  "time": { "from": "now-15m", "to": "now" },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Digital Banking PC 1 - Container CPU & Memory Monitoring",
+  "uid": "pc1-banking-monitoring",
+  "version": 2,
+  "panels": [
+    {
+      "datasource": { "type": "prometheus", "uid": "pc1-prometheus" },
+      "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] }, "unit": "short" } },
+      "gridPos": { "h": 4, "w": 8, "x": 0, "y": 0 },
+      "id": 1,
+      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } },
+      "targets": [{ "expr": "count(pc1_container_memory_bytes)", "refId": "A" }],
+      "title": "Active PC 1 Containers",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "pc1-prometheus" },
+      "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "blue", "value": null }] }, "unit": "decmbytes", "decimals": 1 } },
+      "gridPos": { "h": 4, "w": 8, "x": 8, "y": 0 },
+      "id": 2,
+      "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } },
+      "targets": [{ "expr": "sum(pc1_container_memory_bytes) / 1048576", "refId": "A" }],
+      "title": "Total PC 1 RAM Usage (MB)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "pc1-prometheus" },
+      "fieldConfig": { "defaults": { "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 300 }, { "color": "red", "value": 500 }] }, "unit": "percent", "decimals": 1 } },
+      "gridPos": { "h": 4, "w": 8, "x": 16, "y": 0 },
+      "id": 3,
+      "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } },
+      "targets": [{ "expr": "sum(pc1_container_cpu_percent)", "refId": "A" }],
+      "title": "Total PC 1 CPU Usage (% across cores)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "pc1-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percent", "decimals": 1, "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15 } } },
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 4 },
+      "id": 4,
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"] } },
+      "targets": [{ "expr": "pc1_container_cpu_percent", "legendFormat": "{{name}}", "refId": "A" }],
+      "title": "CPU Usage (%) per Container",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "pc1-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "decmbytes", "decimals": 1, "custom": { "drawStyle": "line", "lineWidth": 2, "fillOpacity": 15 } } },
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 4 },
+      "id": 5,
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"] } },
+      "targets": [{ "expr": "pc1_container_memory_bytes / 1048576", "legendFormat": "{{name}}", "refId": "A" }],
+      "title": "Memory Usage (MB) per Container",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "pc1-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percent", "max": 100, "min": 0, "decimals": 1, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 75 }, { "color": "red", "value": 90 }] } } },
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 13 },
+      "id": 6,
+      "options": { "displayMode": "gradient", "orientation": "horizontal", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } },
+      "targets": [{ "expr": "(pc1_container_memory_bytes / pc1_container_memory_limit_bytes) * 100", "legendFormat": "{{name}}", "refId": "A" }],
+      "title": "Memory Usage vs Docker Limit (%) per Container",
+      "type": "bargauge"
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+# =====================================================================
+# PERTEMUAN 5 - MONITORING STACK (cAdvisor + Prometheus + Grafana)
+# Attaches to existing PC 1 network (pc1-banking-network)
+#
+# Start : docker compose -f docker-compose.monitoring.yml up -d
+# Stop  : docker compose -f docker-compose.monitoring.yml down
+# URLs  :
+#   Grafana    -> http://localhost:3000  (admin / admin)
+#   Prometheus -> http://localhost:9090
+#   cAdvisor   -> http://localhost:8085
+# =====================================================================
+
+services:
+  pc1-cadvisor:
+    image: python:3.12-alpine
+    container_name: pc1-cadvisor
+    ports:
+      - "8085:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./docker/monitoring/docker_stats_exporter.py:/exporter.py:ro
+    command: ["python3", "/exporter.py"]
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 128M
+    restart: unless-stopped
+
+  pc1-prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: pc1-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./docker/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - pc1-prometheus-data:/prometheus
+    depends_on:
+      - pc1-cadvisor
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M
+    restart: unless-stopped
+
+  pc1-grafana:
+    image: grafana/grafana:11.3.0
+    container_name: pc1-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/pc1-monitoring.json
+    volumes:
+      - ./docker/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - pc1-grafana-data:/var/lib/grafana
+    depends_on:
+      - pc1-prometheus
+    networks:
+      - pc1-network
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M
+    restart: unless-stopped
+
+volumes:
+  pc1-prometheus-data:
+    name: pc1-prometheus-data
+  pc1-grafana-data:
+    name: pc1-grafana-data
+
+networks:
+  pc1-network:
+    name: pc1-banking-network
+    external: true

@@ -52,7 +52,7 @@ echo "[1/4] Simulating Primary failure: stopping ${PRIMARY_CONTAINER}..."
 docker stop "${PRIMARY_CONTAINER}" >/dev/null
 
 echo "[2/4] Promoting ${REPLICA_CONTAINER} to Read/Write Primary (preserving mod-5 auto_increment)..."
-docker exec "${REPLICA_CONTAINER}" mysql -uroot -p"${ROOT_PASS}" <<EOSQL
+docker exec -i "${REPLICA_CONTAINER}" mysql -uroot -p"${ROOT_PASS}" <<EOSQL
 STOP REPLICA;
 RESET REPLICA ALL;
 SET PERSIST super_read_only = OFF;
@@ -62,7 +62,7 @@ SET PERSIST auto_increment_offset = ${AI_OFFSET};
 EOSQL
 
 echo "[3/4] Updating pc1-proxysql hostgroups (Writer HG ${WRITER_HG} & Reader HG ${READER_HG})..."
-docker exec pc1-proxysql mysql -h 127.0.0.1 -P 6032 -uadmin -padmin <<EOSQL
+docker exec -i pc1-proxysql mysql -h 127.0.0.1 -P 6032 -uradmin -pradmin <<EOSQL
 DELETE FROM mysql_servers WHERE hostgroup_id IN (${WRITER_HG}, ${READER_HG}) AND hostname='${PRIMARY_CONTAINER}';
 REPLACE INTO mysql_servers (hostgroup_id, hostname, port, weight, max_connections)
 VALUES (${WRITER_HG}, '${REPLICA_CONTAINER}', 3306, 1000, 50);
@@ -73,8 +73,14 @@ SAVE MYSQL SERVERS TO DISK;
 EOSQL
 
 echo "[4/4] Verifying write routing on Shard ${SHARD} via pc1-proxysql..."
-VERIFY_OUT=$(docker exec pc1-proxysql mysql -h 127.0.0.1 -P 6033 -ubanking_user -pbanking_pass -N -e \
+EXPECTED_HOST=$(docker inspect --format '{{.Config.Hostname}}' "${REPLICA_CONTAINER}" | xargs)
+VERIFY_OUT=$(docker exec pc1-proxysql mysql -c -h 127.0.0.1 -P 6033 -ubanking_user -pbanking_pass -N -e \
     "/* shard=${MOD_VALUE},rw=w */ SELECT CONCAT(@@hostname, ':read_only=', @@read_only);" 2>/dev/null)
+
+if [ "${VERIFY_OUT}" != "${EXPECTED_HOST}:read_only=0" ]; then
+    echo "ERROR: Expected ${EXPECTED_HOST}:read_only=0, got '${VERIFY_OUT}'!"
+    exit 1
+fi
 
 END_TIME=$(date +%s)
 RTO=$((END_TIME - START_TIME))

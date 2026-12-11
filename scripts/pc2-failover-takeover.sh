@@ -27,7 +27,7 @@ for SHARD in 1 2 3 4 5; do
     fi
 
     echo "[Shard ${SHARD}] Promoting ${P_NAME} (read_only=OFF, auto_increment_offset=${AI_OFFSET})..."
-    docker exec "${P_NAME}" mysql -uroot -p"${ROOT_PASS}" <<EOSQL
+    docker exec -i "${P_NAME}" mysql -uroot -p"${ROOT_PASS}" <<EOSQL
 STOP REPLICA;
 RESET REPLICA ALL;
 SET PERSIST super_read_only = OFF;
