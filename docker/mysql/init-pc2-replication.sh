@@ -23,6 +23,26 @@ for SHARD in 1 2 3 4 5; do
         sleep 2
     done
 
+    # Ensure GTID_MODE=ON & memory tuning even on Windows Docker Desktop (where bind-mounted .cnf is 0777-ignored)
+    for NODE in "${PC2_PRIMARY}" "${PC2_REPLICA}"; do
+        CUR_GTID=$(mysql -h "${NODE}" -uroot -p"${ROOT_PASS}" -N -e "SELECT @@GLOBAL.gtid_mode;" 2>/dev/null || echo "OFF")
+        if [ "${CUR_GTID}" != "ON" ]; then
+            echo "[Shard ${SHARD}] Enabling GTID_MODE=ON online on ${NODE}..."
+            mysql -h "${NODE}" -uroot -p"${ROOT_PASS}" <<EOSQL
+STOP REPLICA;
+RESET REPLICA ALL;
+SET PERSIST innodb_buffer_pool_size = 50331648;
+SET PERSIST max_connections = 64;
+SET PERSIST time_zone = '+07:00';
+SET PERSIST enforce_gtid_consistency = ON;
+SET PERSIST gtid_mode = OFF_PERMISSIVE;
+SET PERSIST gtid_mode = ON_PERMISSIVE;
+SET PERSIST gtid_mode = ON;
+RESET MASTER;
+EOSQL
+        fi
+    done
+
     # 1. Inter-PC Realtime Replication: PC 1 Primary (port 3311..3315) -> PC 2 Standby Primary
     if [ -n "${PC1_IP}" ] && [ "${PC1_IP}" != "CHANGE_ME" ]; then
         IO_P=$(mysql -h "${PC2_PRIMARY}" -uroot -p"${ROOT_PASS}" -e "SHOW REPLICA STATUS\G" 2>/dev/null | awk '/Replica_IO_Running:/ {print $2}' || true)
